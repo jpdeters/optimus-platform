@@ -69,7 +69,7 @@ private fun OptimusApp() {
     var watchlist by remember { mutableStateOf(prefs.getStringSet("watchlist", emptySet())?.toList() ?: emptyList()) }
     var token by remember { mutableStateOf(prefs.getString("device-token", null)) }
     var query by remember { mutableStateOf("") }
-    var tab by remember { mutableStateOf("Discover") }
+    var tab by remember { mutableStateOf("Sports") }
     var selectedTitle by remember { mutableStateOf<OptimusTitle?>(null) }
     var deviceCode by remember { mutableStateOf<String?>(null) }
     var userCode by remember { mutableStateOf<String?>(null) }
@@ -153,7 +153,7 @@ private fun OptimusApp() {
                 Text("◉ OPTIMUS", color = White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
                 Text("YOUR ENTERTAINMENT, UNIFIED", color = Muted, fontSize = 12.sp, letterSpacing = 2.sp)
                 Spacer(Modifier.weight(1f))
-                listOf("Discover", "Services", "My Library", "Account").forEach { label ->
+                listOf("Sports", "Discover", "Services", "My Library", "Account").forEach { label ->
                     val active = tab == label
                     Box(
                         Modifier.clip(RoundedCornerShape(8.dp))
@@ -168,6 +168,7 @@ private fun OptimusApp() {
             }
             Spacer(Modifier.height(34.dp))
             when (tab) {
+                "Sports" -> SportsScreen()
                 "Services" -> ServicesScreen(providers, selectedProviders) { id ->
                     selectedProviders = if (selectedProviders.contains(id)) selectedProviders - id else selectedProviders + id
                     saveLocalProfile()
@@ -299,6 +300,37 @@ private fun CatalogRow(
                 Text(title.year.toString() + (title.rating?.let { " · $it" } ?: ""), color = Muted, fontSize = 11.sp)
                 ActionPill(if (saved.contains(title.id)) "SAVED" else "+ MY LIBRARY") { onToggleSaved(title) }
             }
+        }
+    }
+}
+
+@Composable
+private fun SportsScreen() {
+    Text("OPTIMUS SPORTS INTELLIGENCE", color = Gold, fontSize = 12.sp, letterSpacing = 1.5.sp)
+    Spacer(Modifier.height(10.dp))
+    Text("Find the match.\nFind where to watch.", color = White, fontSize = 36.sp, fontWeight = FontWeight.Bold)
+    Spacer(Modifier.height(12.dp))
+    Text(
+        "Live and upcoming sports, matched to the broadcasters and streaming services that carry each event in the country where you are watching.",
+        color = Muted,
+        fontSize = 17.sp
+    )
+    Spacer(Modifier.height(28.dp))
+    Box(Modifier.width(760.dp).clip(RoundedCornerShape(14.dp)).background(Panel).padding(24.dp)) {
+        Column {
+            Text("SPORTS EVENT DISCOVERY IS THE NEXT INTEGRATION", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "This Fire TV foundation is connected to the existing OPTIMUS account and catalog services. The sports feed is being designed around events—not just teams or channel apps—with schedules, start times, event-level broadcast availability, and regional rights.",
+                color = White,
+                fontSize = 16.sp
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "International viewing is part of the core experience: OPTIMUS will use the country where you are watching, then match the event against your selected services. An installed app alone will never be presented as proof that it carries a particular match.",
+                color = Muted,
+                fontSize = 14.sp
+            )
         }
     }
 }
