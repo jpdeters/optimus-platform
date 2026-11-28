@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,6 +26,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -252,9 +254,11 @@ private fun OptimusApp() {
                 verticalArrangement = Arrangement.spacedBy(11.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(Raised), contentAlignment = Alignment.Center) {
-                        Text("◉", color = Gold, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-                    }
+                    Image(
+                        painter = painterResource(R.drawable.ic_optimus_icon),
+                        contentDescription = "OPTIMUS",
+                        modifier = Modifier.size(38.dp)
+                    )
                     Column {
                         Text("OPTIMUS", color = White, fontSize = 19.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
                         Text("WATCH WITH INTENT", color = Muted, fontSize = 8.sp, letterSpacing = 1.2.sp)
