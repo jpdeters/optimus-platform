@@ -301,7 +301,7 @@ private fun OptimusApp() {
                         selectedProviders = if (selectedProviders.contains(id)) selectedProviders - id else selectedProviders + id
                         saveProfile()
                     }
-                    "My Library" -> LibraryScreen(libraryTitles.filter { libraryQuery.isBlank() || it.name.contains(libraryQuery, ignoreCase = true) }, libraryLoading, libraryQuery, { libraryQuery = it }, { detail = it }, watchlist)
+                    "My Library" -> LibraryScreen(libraryTitles, libraryLoading, libraryQuery, { libraryQuery = it }, { detail = it }, watchlist)
                     else -> AccountScreen(
                         token != null, userCode, verificationUrl, status,
                         {
@@ -436,18 +436,26 @@ private fun DiscoverScreen(hasProviders: Boolean, titles: List<OptimusTitle>, lo
 
 @Composable
 private fun LibraryScreen(titles: List<OptimusTitle>, loading: Boolean, query: String, onQuery: (String) -> Unit, onSelect: (OptimusTitle) -> Unit, saved: List<String>) {
+    val visibleTitles = if (query.isBlank()) titles else titles.filter { it.name.contains(query, ignoreCase = true) }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(15.dp)) {
         Text("Keep the titles you want to come back to.", color = Muted, fontSize = 14.sp)
         SearchField(query, onQuery)
-        if (titles.isEmpty() && !loading) {
-            if (saved.isNotEmpty()) {
-                Text("Your saved titles are still in your account.", color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                Text("OPTIMUS couldn't load their details right now. Check your connection and reopen My Library.", color = Muted, fontSize = 14.sp)
-            } else {
-                Text("Your library is waiting.", color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                Text("Save a title from Discover and it will appear here.", color = Muted, fontSize = 14.sp)
+        if (visibleTitles.isEmpty() && !loading) {
+            when {
+                query.isNotBlank() -> {
+                    Text("No saved titles match \"$query\".", color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                    Text("Try a different title or clear your search.", color = Muted, fontSize = 14.sp)
+                }
+                saved.isNotEmpty() -> {
+                    Text("Your saved titles are still in your account.", color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                    Text("OPTIMUS couldn't load their details right now. Check your connection and reopen My Library.", color = Muted, fontSize = 14.sp)
+                }
+                else -> {
+                    Text("Your library is waiting.", color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                    Text("Save a title from Discover and it will appear here.", color = Muted, fontSize = 14.sp)
+                }
             }
-        } else CatalogRow(titles, loading, onSelect, saved)
+        } else CatalogRow(visibleTitles, loading, onSelect, saved)
     }
 }
 
