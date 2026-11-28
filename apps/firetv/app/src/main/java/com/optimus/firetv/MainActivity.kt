@@ -432,8 +432,13 @@ private fun LibraryScreen(titles: List<OptimusTitle>, loading: Boolean, query: S
         Text("Keep the titles you want to come back to.", color = Muted, fontSize = 14.sp)
         SearchField(query, onQuery)
         if (titles.isEmpty() && !loading) {
-            Text("Your library is waiting.", color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-            Text("Save a title from Discover and it will appear here.", color = Muted, fontSize = 14.sp)
+            if (saved.isNotEmpty()) {
+                Text("Your saved titles are still in your account.", color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                Text("OPTIMUS couldn't load their details right now. Check your connection and reopen My Library.", color = Muted, fontSize = 14.sp)
+            } else {
+                Text("Your library is waiting.", color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                Text("Save a title from Discover and it will appear here.", color = Muted, fontSize = 14.sp)
+            }
         } else CatalogRow(titles, loading, onSelect, saved)
     }
 }
