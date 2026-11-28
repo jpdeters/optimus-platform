@@ -132,10 +132,18 @@ private fun OptimusApp() {
             if (shouldLoadRemoteProfile) {
                 runCatching {
                     val profile = OptimusApi.profile(saved)
-                    selectedProviders = profile.providers
-                    watchlist = profile.watchlist
-                    prefs.edit().putStringSet("providers", profile.providers.toSet())
-                        .putStringSet("watchlist", profile.watchlist.toSet()).apply()
+                    val firstUpgradeSync = !prefs.getBoolean("profile-migration-v1", false)
+                    val mergedProviders = if (firstUpgradeSync) (profile.providers + selectedProviders).distinct() else profile.providers
+                    val mergedWatchlist = if (firstUpgradeSync) (profile.watchlist + watchlist).distinct() else profile.watchlist
+                    selectedProviders = mergedProviders
+                    watchlist = mergedWatchlist
+                    prefs.edit().putStringSet("providers", mergedProviders.toSet())
+                        .putStringSet("watchlist", mergedWatchlist.toSet())
+                        .putBoolean("profile-migration-v1", true).apply()
+                    if (firstUpgradeSync && (mergedProviders != profile.providers || mergedWatchlist != profile.watchlist)) {
+                        runCatching { OptimusApi.saveProfile(saved, mergedProviders, mergedWatchlist) }
+                            .onFailure { prefs.edit().putBoolean("profile-sync-pending", true).apply() }
+                    }
                 }.onFailure {
                     status = "Couldn't sync your account right now. Your on-device Library is still available."
                 }
