@@ -705,7 +705,8 @@ end sub
 sub onPairTimer()
     if m.pairDeviceCode = "" or m.pairPolling then return
     m.pairPolling = true
-    body = FormatJson({ deviceCode: m.pairDeviceCode })
+    body = "{""deviceCode"":""" + m.pairDeviceCode + """}"
+    print "[OPTIMUS] Pair poll body length=" + body.Len().ToStr() + " deviceCode length=" + m.pairDeviceCode.Len().ToStr()
     runApiRequest("pair_poll", OptimusApiBase() + "/api/device/pair/token", "POST", body)
 end sub
 
@@ -719,14 +720,11 @@ sub showPairPoll(code as Integer, data as Dynamic)
         m.pairTimer.control = "STOP"
         serverError = readString(data, "error")
         if code = 400 and serverError = "Invalid device authorization code."
-            ' This is not a retryable poll: discard the invalid token and
-            ' request a fresh pairing session instead of retrying it forever.
-            m.pairDeviceCode = ""
-            m.pairPolling = false
-            m.pairCodeLabel.visible = false
-            m.list.visible = true
-            m.status.text = "The previous pairing session was invalid. Creating a fresh code..."
-            startPairing()
+            ' Keep the displayed code stable. A malformed poll must not create
+            ' a new pairing session every timer tick.
+            m.pairTimer.control = "STOP"
+            m.status.text = "Pairing request rejected. The code is still displayed; press OK only after checking the connection."
+            print "[OPTIMUS] Pair poll rejected: " + m.apiTask.responseBody
             return
         end if
         if serverError = "" then serverError = Left(m.apiTask.responseBody, 150)
