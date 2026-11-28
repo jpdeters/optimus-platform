@@ -1,0 +1,8 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/optimus_background" />
+    <item
+        android:drawable="@drawable/ic_optimus_icon"
+        android:width="128dp"
+        android:height="128dp"
+        android:gravity="center" />
+</layer-list>
