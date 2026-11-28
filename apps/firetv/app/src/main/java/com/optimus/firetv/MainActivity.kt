@@ -35,6 +35,8 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -93,6 +95,7 @@ private fun OptimusApp() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("optimus-firetv", android.content.Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
+    val profileSaveMutex = remember { Mutex() }
     var providers by remember { mutableStateOf<List<OptimusProvider>>(emptyList()) }
     var titles by remember { mutableStateOf<List<OptimusTitle>>(emptyList()) }
     var selectedProviders by remember { mutableStateOf(prefs.getStringSet("providers", emptySet())?.toList() ?: emptyList()) }
@@ -116,15 +119,25 @@ private fun OptimusApp() {
             .onFailure { status = it.message ?: "Could not connect to OPTIMUS." }
         if (token != null) {
             val saved = token!!
-            runCatching {
-                val profile = OptimusApi.profile(saved)
-                selectedProviders = profile.providers
-                watchlist = profile.watchlist
-                prefs.edit().putStringSet("providers", profile.providers.toSet()).putStringSet("watchlist", profile.watchlist.toSet()).apply()
-            }.onFailure {
-                token = null
-                prefs.edit().remove("device-token").apply()
-                status = "Your saved sign-in needs to be reconnected."
+            var shouldLoadRemoteProfile = true
+            if (prefs.getBoolean("profile-sync-pending", false)) {
+                runCatching { OptimusApi.saveProfile(saved, selectedProviders, watchlist) }
+                    .onSuccess { prefs.edit().putBoolean("profile-sync-pending", false).apply() }
+                    .onFailure {
+                        shouldLoadRemoteProfile = false
+                        status = "Your saved changes are waiting for a connection. They are safe on this device."
+                    }
+            }
+            if (shouldLoadRemoteProfile) {
+                runCatching {
+                    val profile = OptimusApi.profile(saved)
+                    selectedProviders = profile.providers
+                    watchlist = profile.watchlist
+                    prefs.edit().putStringSet("providers", profile.providers.toSet())
+                        .putStringSet("watchlist", profile.watchlist.toSet()).apply()
+                }.onFailure {
+                    status = "Couldn't sync your account right now. Your on-device Library is still available."
+                }
             }
             profileLoaded = true
         } else {
@@ -193,11 +206,25 @@ private fun OptimusApp() {
     }
 
     fun saveProfile() {
-        prefs.edit().putStringSet("providers", selectedProviders.toSet()).putStringSet("watchlist", watchlist.toSet()).putString("library-cache", encodeLibraryCache(libraryTitles)).apply()
+        prefs.edit().putStringSet("providers", selectedProviders.toSet())
+            .putStringSet("watchlist", watchlist.toSet())
+            .putString("library-cache", encodeLibraryCache(libraryTitles))
+            .putBoolean("profile-sync-pending", token != null)
+            .apply()
         token?.let { active ->
             scope.launch {
-                runCatching { OptimusApi.saveProfile(active, selectedProviders, watchlist) }
-                    .onFailure { status = it.message ?: "Could not sync your profile." }
+                profileSaveMutex.withLock {
+                    val providersToSave = selectedProviders
+                    val watchlistToSave = watchlist
+                    runCatching { OptimusApi.saveProfile(active, providersToSave, watchlistToSave) }
+                        .onSuccess {
+                            prefs.edit().putBoolean("profile-sync-pending", false).apply()
+                            status = "Your account and Library are up to date."
+                        }
+                        .onFailure {
+                            status = "Saved on this Fire TV. Account sync will retry automatically."
+                        }
+                }
             }
         }
     }
@@ -279,7 +306,7 @@ private fun OptimusApp() {
                             token = null
                             deviceCode = null
                             userCode = null
-                            prefs.edit().remove("device-token").apply()
+                            prefs.edit().remove("device-token").putBoolean("profile-sync-pending", false).apply()
                             status = "Account disconnected."
                         }
                     )
