@@ -682,11 +682,11 @@ sub showPairStart(code as Integer, data as Dynamic)
         m.status.text = "The server returned an incomplete pairing code."
         return
     end if
-    m.pairCodeLabel.text = "GO TO OPTIMUS ON YOUR PHONE OR COMPUTER\nOPEN YOUR ACCOUNT → CONNECT YOUR ROKU\n\n" + userCode
+    m.pairCodeLabel.text = "ON YOUR PHONE OR COMPUTER: open optimus-bud.pages.dev and sign in.\nOpen Account → Connect your Roku. Enter the 8-character PAIRING CODE shown below. Do not enter the website address.\n\nPAIRING CODE:  " + userCode
     m.pairCodeLabel.visible = true
     m.list.visible = false
     m.top.setFocus(true)
-    m.status.text = "This code expires in 10 minutes. Waiting for approval..."
+    m.status.text = "Enter the 8-character code on the website. This code expires in 10 minutes; leave this screen open."
     m.pairPolling = false
     m.pairTimer.control = "START"
 end sub
@@ -713,7 +713,7 @@ sub showPairPoll(code as Integer, data as Dynamic)
         ' Keep the displayed code and device token so a transient network
         ' failure does not destroy an otherwise valid pairing attempt.
         if code = 410
-            m.status.text = "Pairing code expired. Press BACK and start again."
+            m.status.text = "PAIRING CODE EXPIRED. Press BACK, then select Connect your OPTIMUS account to get a new code."
         end if
         return
     end if
