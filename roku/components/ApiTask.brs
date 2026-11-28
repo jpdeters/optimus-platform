@@ -48,7 +48,11 @@ sub executeRequest()
     parsed = {}
     if m.top.responseBody <> ""
         parsed = ParseJson(m.top.responseBody)
-        if type(parsed) <> "roAssociativeArray" then parsed = {}
+        if type(parsed) = "roArray"
+            parsed = { items: parsed }
+        else if type(parsed) <> "roAssociativeArray"
+            parsed = {}
+        end if
     end if
     m.top.responseData = parsed
     m.top.responseComplete = true
