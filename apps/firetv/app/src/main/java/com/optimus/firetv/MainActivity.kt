@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,6 +23,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -32,6 +35,8 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 
 private val Ink = Color(0xFF0B1019)
 private val Panel = Color(0xFF151F2D)
@@ -41,6 +46,40 @@ private val White = Color(0xFFF5F3ED)
 private val Muted = Color(0xFF9AA8B9)
 private val Line = Color(0xFF344255)
 private val navItems = listOf("Sports", "Discover", "Services", "My Library", "Account")
+
+private fun encodeLibraryCache(titles: List<OptimusTitle>): String {
+    val array = JSONArray()
+    titles.distinctBy { it.id }.forEach { title ->
+        array.put(JSONObject()
+            .put("id", title.id).put("name", title.name).put("type", title.type)
+            .put("year", title.year).put("synopsis", title.synopsis)
+            .put("rating", title.rating ?: JSONObject.NULL)
+            .put("posterUrl", title.posterUrl ?: JSONObject.NULL)
+            .put("backdropUrl", title.backdropUrl ?: JSONObject.NULL)
+            .put("providerNames", JSONArray(title.providerNames)))
+    }
+    return array.toString()
+}
+
+private fun decodeLibraryCache(value: String?): List<OptimusTitle> {
+    if (value.isNullOrBlank()) return emptyList()
+    return runCatching {
+        val array = JSONArray(value)
+        (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val names = item.optJSONArray("providerNames")
+            OptimusTitle(
+                id = item.optString("id"), name = item.optString("name"), type = item.optString("type"),
+                year = item.optInt("year"), synopsis = item.optString("synopsis"),
+                rating = item.optString("rating").takeIf { it.isNotBlank() && it != "null" },
+                posterUrl = item.optString("posterUrl").takeIf { it.isNotBlank() && it != "null" },
+                backdropUrl = item.optString("backdropUrl").takeIf { it.isNotBlank() && it != "null" },
+                providerNames = if (names == null) emptyList() else (0 until names.length()).map { names.optString(it) }
+            )
+        }
+    }.getOrDefault(emptyList())
+}
+
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,7 +97,11 @@ private fun OptimusApp() {
     var titles by remember { mutableStateOf<List<OptimusTitle>>(emptyList()) }
     var selectedProviders by remember { mutableStateOf(prefs.getStringSet("providers", emptySet())?.toList() ?: emptyList()) }
     var watchlist by remember { mutableStateOf(prefs.getStringSet("watchlist", emptySet())?.toList() ?: emptyList()) }
+    var libraryTitles by remember { mutableStateOf(decodeLibraryCache(prefs.getString("library-cache", null))) }
+    var libraryLoading by remember { mutableStateOf(false) }
+    var libraryQuery by remember { mutableStateOf("") }
     var token by remember { mutableStateOf(prefs.getString("device-token", null)) }
+    var profileLoaded by remember { mutableStateOf(token == null) }
     var query by remember { mutableStateOf("") }
     var tab by remember { mutableStateOf("Sports") }
     var detail by remember { mutableStateOf<OptimusTitle?>(null) }
@@ -71,7 +114,8 @@ private fun OptimusApp() {
     LaunchedEffect(Unit) {
         runCatching { providers = OptimusApi.providers(); status = "" }
             .onFailure { status = it.message ?: "Could not connect to OPTIMUS." }
-        token?.let { saved ->
+        if (token != null) {
+            val saved = token!!
             runCatching {
                 val profile = OptimusApi.profile(saved)
                 selectedProviders = profile.providers
@@ -82,7 +126,34 @@ private fun OptimusApp() {
                 prefs.edit().remove("device-token").apply()
                 status = "Your saved sign-in needs to be reconnected."
             }
+            profileLoaded = true
+        } else {
+            profileLoaded = true
         }
+    }
+
+    LaunchedEffect(watchlist, token, profileLoaded) {
+        if (!profileLoaded) return@LaunchedEffect
+        val ids = watchlist.distinct()
+        if (ids.isEmpty()) {
+            libraryTitles = emptyList()
+            prefs.edit().putString("library-cache", encodeLibraryCache(emptyList())).apply()
+            libraryLoading = false
+            return@LaunchedEffect
+        }
+        val cached = libraryTitles.associateBy { it.id }
+        val missing = ids.filterNot { cached.containsKey(it) }
+        libraryLoading = missing.isNotEmpty()
+        val fetched = linkedMapOf<String, OptimusTitle>()
+        val activeToken = token
+        if (activeToken != null) {
+            missing.forEach { id ->
+                runCatching { OptimusApi.title(id) }.onSuccess { fetched[id] = it }
+            }
+        }
+        libraryTitles = ids.mapNotNull { cached[it] ?: fetched[it] }
+        prefs.edit().putString("library-cache", encodeLibraryCache(libraryTitles)).apply()
+        libraryLoading = false
     }
 
     LaunchedEffect(query, selectedProviders) {
@@ -122,7 +193,7 @@ private fun OptimusApp() {
     }
 
     fun saveProfile() {
-        prefs.edit().putStringSet("providers", selectedProviders.toSet()).putStringSet("watchlist", watchlist.toSet()).apply()
+        prefs.edit().putStringSet("providers", selectedProviders.toSet()).putStringSet("watchlist", watchlist.toSet()).putString("library-cache", encodeLibraryCache(libraryTitles)).apply()
         token?.let { active ->
             scope.launch {
                 runCatching { OptimusApi.saveProfile(active, selectedProviders, watchlist) }
@@ -190,7 +261,7 @@ private fun OptimusApp() {
                         selectedProviders = if (selectedProviders.contains(id)) selectedProviders - id else selectedProviders + id
                         saveProfile()
                     }
-                    "My Library" -> LibraryScreen(titles.filter { watchlist.contains(it.id) }, loading, query, { query = it }, { detail = it }, watchlist)
+                    "My Library" -> LibraryScreen(libraryTitles.filter { libraryQuery.isBlank() || it.name.contains(libraryQuery, ignoreCase = true) }, libraryLoading, libraryQuery, { libraryQuery = it }, { detail = it }, watchlist)
                     else -> AccountScreen(
                         token != null, userCode, verificationUrl, status,
                         {
@@ -233,7 +304,9 @@ private fun OptimusApp() {
                         Text("AVAILABLE ON YOUR SERVICES", color = Muted, fontSize = 10.sp, letterSpacing = 1.sp)
                         Text(title.providerNames.distinct().joinToString("   •   "), color = Gold, fontSize = 14.sp)
                         FocusAction(if (watchlist.contains(title.id)) "REMOVE FROM MY LIBRARY" else "ADD TO MY LIBRARY", modifier = Modifier.width(285.dp)) {
-                            watchlist = if (watchlist.contains(title.id)) watchlist - title.id else watchlist + title.id
+                            val alreadySaved = watchlist.contains(title.id)
+                            watchlist = if (alreadySaved) watchlist - title.id else watchlist + title.id
+                            libraryTitles = if (alreadySaved) libraryTitles.filterNot { it.id == title.id } else (libraryTitles.filterNot { it.id == title.id } + title)
                             saveProfile()
                         }
                         FocusAction("CLOSE DETAILS  •  BACK", modifier = Modifier.width(285.dp)) { detail = null }
@@ -336,6 +409,12 @@ private fun LibraryScreen(titles: List<OptimusTitle>, loading: Boolean, query: S
 @Composable
 private fun SearchField(query: String, onQuery: (String) -> Unit) {
     var focused by remember { mutableStateOf(false) }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    fun dismissKeyboard() {
+        keyboardController?.hide()
+        focusManager.clearFocus(force = true)
+    }
     Row(Modifier.width(600.dp).onFocusChanged { focused = it.isFocused }.clip(RoundedCornerShape(11.dp))
         .background(Panel).border(if (focused) 3.dp else 1.dp, if (focused) Gold else Line, RoundedCornerShape(11.dp))
         .padding(horizontal = 17.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -344,6 +423,11 @@ private fun SearchField(query: String, onQuery: (String) -> Unit) {
         BasicTextField(
             modifier = Modifier.weight(1f), value = query, onValueChange = onQuery, singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(
+                onSearch = { dismissKeyboard() },
+                onNext = { dismissKeyboard() },
+                onDone = { dismissKeyboard() }
+            ),
             textStyle = TextStyle(color = White, fontSize = 17.sp),
             decorationBox = { inner -> if (query.isEmpty()) Text("Search movies and series", color = Muted, fontSize = 17.sp); inner() }
         )
@@ -375,19 +459,73 @@ private fun CatalogRow(titles: List<OptimusTitle>, loading: Boolean, onSelect: (
 
 @Composable
 private fun ServicesScreen(providers: List<OptimusProvider>, selected: List<String>, onToggle: (String) -> Unit) {
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Choose the services included in your subscriptions. Select as many as you use.", color = Muted, fontSize = 14.sp)
-        Text(selected.size.toString() + " SERVICES SELECTED", color = Gold, fontSize = 10.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
-        if (providers.isEmpty()) Text("Streaming services could not be loaded. Check your connection and try again.", color = White, fontSize = 15.sp)
-        else LazyRow(horizontalArrangement = Arrangement.spacedBy(13.dp), contentPadding = PaddingValues(end = 22.dp)) {
-            items(providers.chunked(3), key = { it.firstOrNull()?.id ?: "empty" }) { group ->
-                Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                    group.forEach { provider ->
-                        val active = selected.contains(provider.id)
-                        FocusAction((if (active) "✓   " else "＋   ") + provider.name, selected = active, modifier = Modifier.width(265.dp)) { onToggle(provider.id) }
+    var serviceQuery by remember { mutableStateOf("") }
+    val popular = listOf("netflix", "prime video", "amazon prime video", "hulu", "disney+", "max", "hbo max", "apple tv", "peacock", "paramount+")
+    val filtered = providers.filter { serviceQuery.isBlank() || it.name.contains(serviceQuery.trim(), ignoreCase = true) }
+        .sortedWith(compareBy<OptimusProvider> { index -> popular.indexOfFirst { key -> index.name.equals(key, ignoreCase = true) }.let { if (it < 0) Int.MAX_VALUE else it } }
+            .thenBy { it.name.lowercase() })
+    val groups = filtered.groupBy { if (it.name.startsWith("ALLBLK", ignoreCase = true)) "ALLBLK" else it.name }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Choose the services included in your subscriptions. Search or browse, then select every service you use.", color = Muted, fontSize = 14.sp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            ServiceSearchField(serviceQuery, { serviceQuery = it }, Modifier.width(590.dp))
+            Text(selected.size.toString() + " SERVICES SELECTED", color = Gold, fontSize = 10.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold)
+        }
+        if (providers.isEmpty()) {
+            Text("Streaming services could not be loaded. Check your connection and try again.", color = White, fontSize = 15.sp)
+        } else if (filtered.isEmpty()) {
+            Text("No services match “$serviceQuery”. Try another name.", color = White, fontSize = 16.sp)
+        } else {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(13.dp), contentPadding = PaddingValues(end = 22.dp)) {
+                items(groups.values.toList(), key = { it.firstOrNull()?.id ?: "empty" }) { group ->
+                    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        if (group.size > 1 || group.first().name.startsWith("ALLBLK", ignoreCase = true)) {
+                            Text(group.first().name.substringBefore(" ").let { if (it.equals("ALLBLK", true)) "ALLBLK" else it }, color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                        }
+                        group.forEach { provider ->
+                            val active = selected.contains(provider.id)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (provider.logoUrl != null) {
+                                    AsyncImage(provider.logoUrl, provider.name, Modifier.width(42.dp).height(34.dp), contentScale = ContentScale.Fit)
+                                } else {
+                                    Box(Modifier.size(34.dp).clip(RoundedCornerShape(7.dp)).background(Raised), contentAlignment = Alignment.Center) {
+                                        Text(provider.name.take(1).uppercase(), color = Gold, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                FocusAction((if (active) "✓   " else "＋   ") + provider.name, selected = active, modifier = Modifier.width(220.dp)) { onToggle(provider.id) }
+                            }
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ServiceSearchField(query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier) {
+    var focused by remember { mutableStateOf(false) }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    Row(modifier.onFocusChanged { focused = it.isFocused }.clip(RoundedCornerShape(11.dp))
+        .background(Panel).border(if (focused) 3.dp else 1.dp, if (focused) Gold else Line, RoundedCornerShape(11.dp))
+        .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("⌕", color = Gold, fontSize = 22.sp)
+        Spacer(Modifier.width(10.dp))
+        BasicTextField(
+            modifier = Modifier.weight(1f), value = query, onValueChange = onQuery, singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(
+                onSearch = { keyboardController?.hide(); focusManager.clearFocus(force = true) },
+                onNext = { keyboardController?.hide(); focusManager.clearFocus(force = true) },
+                onDone = { keyboardController?.hide(); focusManager.clearFocus(force = true) }
+            ),
+            textStyle = TextStyle(color = White, fontSize = 16.sp),
+            decorationBox = { inner -> if (query.isEmpty()) Text("Search streaming services", color = Muted, fontSize = 16.sp); inner() }
+        )
+        if (query.isNotEmpty()) {
+            Spacer(Modifier.width(12.dp))
+            Text("CLEAR", color = Gold, fontSize = 10.sp, modifier = Modifier.clickable { onQuery("") })
         }
     }
 }
