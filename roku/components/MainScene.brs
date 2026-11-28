@@ -632,8 +632,12 @@ function onKeyEvent(key as String, press as Boolean) as Boolean
         return true
     end if
 
-    if key = "OK" and m.currentView = "account" and m.pairDeviceCode <> "" and not m.pairPolling
-        onPairTimer()
+    if key = "OK" and m.currentView = "account"
+        if m.pairDeviceCode <> "" and not m.pairPolling
+            onPairTimer()
+        else if m.pairDeviceCode = ""
+            startPairing()
+        end if
         return true
     end if
 
@@ -678,8 +682,15 @@ sub showPairStart(code as Integer, data as Dynamic)
     end if
     m.pairDeviceCode = readString(data, "deviceCode")
     userCode = readString(data, "userCode")
-    if m.pairDeviceCode = "" or userCode = ""
-        m.status.text = "The server returned an incomplete pairing code."
+    ' Device authorization is a 64-character lowercase hex token; the
+    ' human-entered code is a separate 8-character uppercase hex value.
+    if Len(m.pairDeviceCode) <> 64 or Len(userCode) <> 8
+        m.pairDeviceCode = ""
+        m.status.text = "OPTIMUS returned an invalid pairing response. Press OK to request a new code."
+        m.pairCodeLabel.text = "PAIRING COULD NOT START." + Chr(10) + "Press OK to request a new code."
+        m.pairCodeLabel.visible = true
+        m.list.visible = false
+        m.top.setFocus(true)
         return
     end if
     m.pairCodeLabel.text = "ON YOUR PHONE OR COMPUTER: open optimus-bud.pages.dev and sign in.\nOpen Account → Connect your Roku. Enter the 8-character PAIRING CODE shown below. Do not enter the website address.\n\nPAIRING CODE:  " + userCode
@@ -707,13 +718,25 @@ sub showPairPoll(code as Integer, data as Dynamic)
     if code < 200 or code >= 300
         m.pairTimer.control = "STOP"
         serverError = readString(data, "error")
+        if code = 400 and serverError = "Invalid device authorization code."
+            ' This is not a retryable poll: discard the invalid token and
+            ' request a fresh pairing session instead of retrying it forever.
+            m.pairDeviceCode = ""
+            m.pairPolling = false
+            m.pairCodeLabel.visible = false
+            m.list.visible = true
+            m.status.text = "The previous pairing session was invalid. Creating a fresh code..."
+            startPairing()
+            return
+        end if
         if serverError = "" then serverError = Left(m.apiTask.responseBody, 150)
         if serverError = "" then serverError = "No response body received."
-        m.status.text = "Pairing check failed (" + code.ToStr() + "): " + serverError + "  Press OK to retry."
-        ' Keep the displayed code and device token so a transient network
-        ' failure does not destroy an otherwise valid pairing attempt.
+        m.status.text = "Pairing check failed (" + code.ToStr() + "): " + serverError + ". Press OK to try again."
         if code = 410
-            m.status.text = "PAIRING CODE EXPIRED. Press BACK, then select Connect your OPTIMUS account to get a new code."
+            m.pairDeviceCode = ""
+            m.pairCodeLabel.visible = false
+            m.list.visible = true
+            m.status.text = "PAIRING CODE EXPIRED. Press OK to create a new code."
         end if
         return
     end if
