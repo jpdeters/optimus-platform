@@ -96,6 +96,7 @@ private fun OptimusApp() {
     val prefs = remember { context.getSharedPreferences("optimus-firetv", android.content.Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
     val profileSaveMutex = remember { Mutex() }
+    var profileSaveRevision by remember { mutableStateOf(0) }
     var providers by remember { mutableStateOf<List<OptimusProvider>>(emptyList()) }
     var titles by remember { mutableStateOf<List<OptimusTitle>>(emptyList()) }
     var selectedProviders by remember { mutableStateOf(prefs.getStringSet("providers", emptySet())?.toList() ?: emptyList()) }
@@ -206,6 +207,7 @@ private fun OptimusApp() {
     }
 
     fun saveProfile() {
+        profileSaveRevision += 1
         prefs.edit().putStringSet("providers", selectedProviders.toSet())
             .putStringSet("watchlist", watchlist.toSet())
             .putString("library-cache", encodeLibraryCache(libraryTitles))
@@ -214,12 +216,15 @@ private fun OptimusApp() {
         token?.let { active ->
             scope.launch {
                 profileSaveMutex.withLock {
+                    val revisionBeingSaved = profileSaveRevision
                     val providersToSave = selectedProviders
                     val watchlistToSave = watchlist
                     runCatching { OptimusApi.saveProfile(active, providersToSave, watchlistToSave) }
                         .onSuccess {
-                            prefs.edit().putBoolean("profile-sync-pending", false).apply()
-                            status = "Your account and Library are up to date."
+                            if (revisionBeingSaved == profileSaveRevision) {
+                                prefs.edit().putBoolean("profile-sync-pending", false).apply()
+                                status = "Your account and Library are up to date."
+                            }
                         }
                         .onFailure {
                             status = "Saved on this Fire TV. Account sync will retry automatically."
