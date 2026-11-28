@@ -15,6 +15,7 @@ sub init()
     m.detailAvailability = m.top.findNode("detailAvailability")
     m.detailWatchHeader = m.top.findNode("detailWatchHeader")
     m.launchOptions = m.top.findNode("launchOptions")
+    m.pairInstructions = m.top.findNode("pairInstructions")
     m.pairCodeLabel = m.top.findNode("pairCode")
     m.pairTimer = m.top.findNode("pairTimer")
     m.pairTimer.observeField("fire", "onPairTimer")
@@ -65,7 +66,7 @@ sub saveRegistryList(key as String, values as Object)
     value = ""
     for each entry in values
         if value <> "" then value = value + ","
-        value = value + entry
+        value = value + entry.ToStr()
     end for
     m.registry.Write(key, value)
     m.registry.Flush()
@@ -73,7 +74,7 @@ end sub
 
 function hasValue(values as Object, target as String) as Boolean
     for each value in values
-        if value = target then return true
+        if value.ToStr() = target.ToStr() then return true
     end for
     return false
 end function
@@ -148,6 +149,10 @@ end sub
 
 sub runApiRequest(requestType as String, url as String, method = "GET" as String, body = "" as String)
     print "[OPTIMUS] Request (" + requestType + "): " + url
+    if requestType <> "pair_poll" and m.pairDeviceCode <> ""
+        m.pairTimer.control = "STOP"
+        m.pairPolling = false
+    end if
     m.currentRequest = requestType
     m.apiTask.control = "STOP"
     m.apiTask.requestUrl = url
@@ -274,12 +279,14 @@ sub renderCurrentView()
     if m.currentView = "account"
         m.section.text = "YOUR OPTIMUS ACCOUNT"
         m.status.text = "Connect this Roku to the account you use on the OPTIMUS website."
+        m.pairInstructions.visible = false
         m.pairCodeLabel.visible = false
         child = content.createChild("ContentNode")
         child.title = "Connect your OPTIMUS account"
         child.shortDescriptionLine1 = "Select to generate a secure pairing code"
         m.visibleIds.Push("connect")
     else if m.currentView = "services"
+        m.pairInstructions.visible = false
         m.pairCodeLabel.visible = false
         m.section.text = "MY SERVICES  ·  SELECT YOUR SUBSCRIPTIONS"
         m.status.text = "OK toggles a service. Selection is saved on this Roku."
@@ -299,6 +306,7 @@ sub renderCurrentView()
             m.visibleIds.Push("")
         end if
     else
+        m.pairInstructions.visible = false
         m.pairCodeLabel.visible = false
         if m.currentView = "watchlist"
             m.section.text = "MY WATCHLIST"
@@ -634,6 +642,7 @@ function onKeyEvent(key as String, press as Boolean) as Boolean
 
     if key = "OK" and m.currentView = "account"
         if m.pairDeviceCode <> "" and not m.pairPolling
+            m.pairTimer.control = "START"
             onPairTimer()
         else if m.pairDeviceCode = ""
             startPairing()
@@ -656,6 +665,7 @@ function onKeyEvent(key as String, press as Boolean) as Boolean
         m.pairTimer.control = "STOP"
         m.pairDeviceCode = ""
         m.pairPolling = false
+        m.pairInstructions.visible = false
         m.pairCodeLabel.visible = false
         m.list.visible = true
         m.status.text = "Pairing cancelled."
@@ -687,13 +697,16 @@ sub showPairStart(code as Integer, data as Dynamic)
     if Len(m.pairDeviceCode) <> 64 or Len(userCode) <> 8
         m.pairDeviceCode = ""
         m.status.text = "OPTIMUS returned an invalid pairing response. Press OK to request a new code."
-        m.pairCodeLabel.text = "PAIRING COULD NOT START." + Chr(10) + "Press OK to request a new code."
-        m.pairCodeLabel.visible = true
+        m.pairInstructions.text = "PAIRING COULD NOT START. Press OK to request a new code."
+        m.pairInstructions.visible = true
+        m.pairCodeLabel.visible = false
         m.list.visible = false
         m.top.setFocus(true)
         return
     end if
-    m.pairCodeLabel.text = "ON YOUR PHONE OR COMPUTER: open optimus-bud.pages.dev and sign in.\nOpen Account → Connect your Roku. Enter the 8-character PAIRING CODE shown below. Do not enter the website address.\n\nPAIRING CODE:  " + userCode
+    m.pairInstructions.text = "ON YOUR PHONE OR COMPUTER: open optimus-bud.pages.dev and sign in." + Chr(10) + "Open Account → Connect your Roku. Enter the 8-character code shown below. Do not enter the website address."
+    m.pairInstructions.visible = true
+    m.pairCodeLabel.text = userCode
     m.pairCodeLabel.visible = true
     m.list.visible = false
     m.top.setFocus(true)
@@ -718,6 +731,7 @@ sub showPairPoll(code as Integer, data as Dynamic)
     end if
     if code < 200 or code >= 300
         m.pairTimer.control = "STOP"
+        m.pairPolling = false
         serverError = readString(data, "error")
         if code = 400 and serverError = "Invalid device authorization code."
             ' Keep the displayed code stable. A malformed poll must not create
@@ -732,6 +746,7 @@ sub showPairPoll(code as Integer, data as Dynamic)
         m.status.text = "Pairing check failed (" + code.ToStr() + "): " + serverError + ". Press OK to try again."
         if code = 410
             m.pairDeviceCode = ""
+            m.pairInstructions.visible = false
             m.pairCodeLabel.visible = false
             m.list.visible = true
             m.status.text = "PAIRING CODE EXPIRED. Press OK to create a new code."
@@ -741,6 +756,7 @@ sub showPairPoll(code as Integer, data as Dynamic)
     token = readString(data, "token")
     if token = "" 
         m.pairTimer.control = "STOP"
+        m.pairPolling = false
         m.status.text = "Pairing response did not contain a session token. Press OK to retry."
         return
     end if
@@ -750,6 +766,7 @@ sub showPairPoll(code as Integer, data as Dynamic)
     m.authToken = token
     m.registry.Write("authToken", token)
     m.registry.Flush()
+    m.pairInstructions.visible = false
     m.pairCodeLabel.visible = false
     m.list.visible = true
     m.status.text = "Account connected. Loading your services and watchlist..."
@@ -778,7 +795,12 @@ sub showProfile(code as Integer, data as Dynamic)
         m.profileNeedsInit = true
     else
         m.profileNeedsInit = false
-        if profile.providers <> invalid then m.services = profile.providers
+        if profile.providers <> invalid
+            m.services = []
+            for each providerId in profile.providers
+                m.services.Push(providerId.ToStr())
+            end for
+        end if
         m.watchlist = []
         m.watchlistTitles = []
         if profile.watchlist <> invalid
