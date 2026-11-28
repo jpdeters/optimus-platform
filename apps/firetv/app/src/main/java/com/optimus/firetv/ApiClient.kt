@@ -9,7 +9,7 @@ import java.net.HttpURLConnection
 import java.net.URLEncoder
 import java.net.URL
 
-data class OptimusProvider(val id: String, val name: String)
+data class OptimusProvider(val id: String, val name: String, val logoUrl: String? = null)
 data class OptimusTitle(
     val id: String,
     val name: String,
@@ -38,6 +38,11 @@ object OptimusApi {
         val search = if (query.isBlank()) "" else "&q=" + URLEncoder.encode(query.trim(), "UTF-8")
         val json = request("GET", "/api/catalog?providers=$providers$search")
         return json.optJSONArray("items").toTitleList()
+    }
+
+    suspend fun title(id: String): OptimusTitle {
+        require(Regex("^(movie|tv):[0-9]+$").matches(id)) { "Invalid saved title ID." }
+        return request("GET", "/api/catalog/$id").toTitle()
     }
 
     suspend fun beginPairing(): DevicePairing {
@@ -107,36 +112,37 @@ object OptimusApi {
     private fun JSONArray?.toProviderList(): List<OptimusProvider> {
         if (this == null) return emptyList()
         return (0 until length()).mapNotNull { index ->
-            optJSONObject(index)?.let { OptimusProvider(it.optString("id"), it.optString("name")) }
+            optJSONObject(index)?.let { OptimusProvider(it.optString("id"), it.optString("name"), it.optString("logoUrl").takeIf(String::isNotBlank)) }
         }
     }
 
     private fun JSONArray?.toTitleList(): List<OptimusTitle> {
         if (this == null) return emptyList()
-        return (0 until length()).mapNotNull { index ->
-            val item = optJSONObject(index) ?: return@mapNotNull null
-            val offers = item.optJSONArray("offers")
-            val names = mutableListOf<String>()
-            if (offers != null) {
-                for (i in 0 until offers.length()) {
-                    offers.optJSONObject(i)?.optString("providerId")?.takeIf { it.isNotBlank() }?.let(names::add)
-                }
+        return (0 until length()).mapNotNull { index -> optJSONObject(index)?.toTitle() }
+    }
+
+    private fun JSONObject.toTitle(): OptimusTitle {
+        val offers = optJSONArray("offers")
+        val names = mutableListOf<String>()
+        if (offers != null) {
+            for (i in 0 until offers.length()) {
+                offers.optJSONObject(i)?.optString("providerId")?.takeIf { it.isNotBlank() }?.let(names::add)
             }
-            fun imageUrl(value: String?): String? = value?.takeIf { it.isNotBlank() }?.let {
-                if (it.startsWith("http")) it else "https://image.tmdb.org/t/p/w500$it"
-            }
-            OptimusTitle(
-                id = item.optString("id"),
-                name = item.optString("name", "Untitled"),
-                type = item.optString("type", "movie"),
-                year = item.optInt("year"),
-                synopsis = item.optString("synopsis"),
-                rating = item.optString("rating").takeIf { it.isNotBlank() },
-                posterUrl = imageUrl(item.optString("imageUrl").takeIf { it.isNotBlank() }),
-                backdropUrl = imageUrl(item.optString("backdropUrl").takeIf { it.isNotBlank() }),
-                providerNames = names
-            )
         }
+        fun imageUrl(value: String?): String? = value?.takeIf { it.isNotBlank() }?.let {
+            if (it.startsWith("http")) it else "https://image.tmdb.org/t/p/w500$it"
+        }
+        return OptimusTitle(
+            id = optString("id"),
+            name = optString("name", "Untitled"),
+            type = optString("type", "movie"),
+            year = optInt("year"),
+            synopsis = optString("synopsis"),
+            rating = optString("rating").takeIf { it.isNotBlank() && it != "null" },
+            posterUrl = imageUrl(optString("imageUrl").takeIf { it.isNotBlank() }),
+            backdropUrl = imageUrl(optString("backdropUrl").takeIf { it.isNotBlank() }),
+            providerNames = names
+        )
     }
 
     private fun JSONArray?.toStringList(): List<String> {
