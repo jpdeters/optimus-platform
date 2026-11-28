@@ -16,6 +16,22 @@ android {
         versionName = "0.2.0"
     }
 
+    signingConfigs {
+        create("persistentDebug") {
+            storeFile = rootProject.file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+            storeType = "JKS"
+        }
+    }
+
+    buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("persistentDebug")
+        }
+    }
+
     buildFeatures { compose = true }
 
     compileOptions {
