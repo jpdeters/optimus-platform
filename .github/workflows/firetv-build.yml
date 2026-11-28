@@ -1,11 +1,6 @@
 name: Build OPTIMUS Fire TV
 
 on:
-  push:
-    branches: [feature/firetv-native-mvp]
-    paths:
-      - "apps/firetv/**"
-      - ".github/workflows/firetv-build.yml"
   pull_request:
     paths:
       - "apps/firetv/**"
