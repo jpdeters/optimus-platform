@@ -15,7 +15,7 @@
   <Rectangle width="250" height="1" translation="[42,112]" color="#244366" />
   <Label id="railHeading" text="YOUR SPACE" translation="[48,138]" width="220" height="25" color="#8BA9CA" font="font:SmallBoldSystemFont" />
   <LabelList id="navList" translation="[38,176]" itemSize="[250,52]" numRows="4" color="#BBD0E8" focusedColor="#EAF8FF" />
-  <Label id="pairCode" text="" translation="[330,210]" width="850" height="80" color="#36BDF2" font="font:LargeBoldSystemFont" wrap="true" visible="false" />
+  <Label id="pairCode" text="" translation="[330,210]" width="880" height="220" color="#36BDF2" font="font:MediumBoldSystemFont" wrap="true" visible="false" />
   <Timer id="pairTimer" duration="2" repeat="true" />
   <MarkupGrid id="titles" translation="[330,220]" width="900" height="410" itemSize="[166,390]" numColumns="5" numRows="1" itemComponentName="PosterCard" focusable="true" itemSpacing="[14,12]" />
   <Rectangle width="250" height="1" translation="[42,644]" color="#244366" />
