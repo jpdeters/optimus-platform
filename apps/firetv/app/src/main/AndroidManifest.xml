@@ -10,7 +10,7 @@
         android:label="OPTIMUS"
         android:roundIcon="@drawable/ic_optimus_icon"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:theme="@style/OptimusTheme"
         android:usesCleartextTraffic="false">
         <activity
             android:name=".MainActivity"
