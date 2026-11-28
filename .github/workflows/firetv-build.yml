@@ -28,9 +28,21 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.13"
+      # Keep the development signing certificate stable between CI builds.
+      # This cache is for sideloaded debug builds only; production releases must use a private release key.
+      - name: Restore persistent debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: optimus-firetv-debug-signing-v1
       - name: Assemble Fire TV debug APK
         working-directory: apps/firetv
         run: gradle assembleDebug
+      - name: Verify APK package and signing certificate
+        working-directory: apps/firetv
+        run: |
+          $ANDROID_HOME/build-tools/36.0.0/aapt dump badging app/build/outputs/apk/debug/app-debug.apk | grep -E "package: name=|application-label:"
+          $ANDROID_HOME/build-tools/36.0.0/apksigner verify --print-certs app/build/outputs/apk/debug/app-debug.apk
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
