@@ -2,6 +2,7 @@ package com.optimus.firetv
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -13,10 +14,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -33,7 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -147,6 +145,8 @@ private fun OptimusApp() {
         }
     }
 
+    BackHandler(enabled = selectedTitle != null) { selectedTitle = null }
+
     Box(Modifier.fillMaxSize().background(Ink).padding(horizontal = 54.dp, vertical = 30.dp)) {
         Column(Modifier.fillMaxSize()) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(32.dp)) {
@@ -232,7 +232,7 @@ private fun OptimusApp() {
                         Text(title.synopsis, color = White, fontSize = 15.sp, lineHeight = 22.sp)
                         Spacer(Modifier.height(18.dp))
                         Text("AVAILABLE ON YOUR SELECTED SERVICES", color = Muted, fontSize = 11.sp, letterSpacing = 1.sp)
-                        Text(title.providerNames.joinToString("  ·  "), color = Gold, fontSize = 14.sp)
+                        Text(title.providerNames.map { providerId -> providers.firstOrNull { it.id == providerId }?.name ?: providerId }.joinToString("  ·  "), color = Gold, fontSize = 14.sp)
                         Spacer(Modifier.height(22.dp))
                         ActionPill(if (watchlist.contains(title.id)) "REMOVE FROM MY LIBRARY" else "ADD TO MY LIBRARY") {
                             watchlist = if (watchlist.contains(title.id)) watchlist - title.id else watchlist + title.id
@@ -256,6 +256,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
         Text("⌕", color = Gold, fontSize = 23.sp)
         Spacer(Modifier.width(12.dp))
         BasicTextField(
+            modifier = Modifier.weight(1f),
             value = query,
             onValueChange = onQueryChange,
             singleLine = true,
