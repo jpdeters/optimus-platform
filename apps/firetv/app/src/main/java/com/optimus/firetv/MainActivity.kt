@@ -460,9 +460,9 @@ private fun CatalogRow(titles: List<OptimusTitle>, loading: Boolean, onSelect: (
 @Composable
 private fun ServicesScreen(providers: List<OptimusProvider>, selected: List<String>, onToggle: (String) -> Unit) {
     var serviceQuery by remember { mutableStateOf("") }
-    val popular = listOf("netflix", "prime video", "amazon prime video", "hulu", "disney+", "max", "hbo max", "apple tv", "peacock", "paramount+")
+    val popular = listOf("netflix", "prime video", "hulu", "disney", "max", "apple tv", "peacock", "paramount")
     val filtered = providers.filter { serviceQuery.isBlank() || it.name.contains(serviceQuery.trim(), ignoreCase = true) }
-        .sortedWith(compareBy<OptimusProvider> { index -> popular.indexOfFirst { key -> index.name.equals(key, ignoreCase = true) }.let { if (it < 0) Int.MAX_VALUE else it } }
+        .sortedWith(compareBy<OptimusProvider> { index -> popular.indexOfFirst { key -> index.name.contains(key, ignoreCase = true) }.let { if (it < 0) Int.MAX_VALUE else it } }
             .thenBy { it.name.lowercase() })
     val groups = filtered.groupBy { if (it.name.startsWith("ALLBLK", ignoreCase = true)) "ALLBLK" else it.name }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
