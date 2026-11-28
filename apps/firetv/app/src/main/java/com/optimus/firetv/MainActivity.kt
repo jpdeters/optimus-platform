@@ -5,35 +5,24 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -44,12 +33,14 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val Ink = Color(0xFF101522)
-private val Panel = Color(0xFF1A2232)
-private val PanelLight = Color(0xFF263247)
-private val Gold = Color(0xFFE7B95C)
-private val Muted = Color(0xFF9CA8B9)
-private val White = Color(0xFFF5F4F0)
+private val Ink = Color(0xFF0B1019)
+private val Panel = Color(0xFF151F2D)
+private val Raised = Color(0xFF26364A)
+private val Gold = Color(0xFFE8B95F)
+private val White = Color(0xFFF5F3ED)
+private val Muted = Color(0xFF9AA8B9)
+private val Line = Color(0xFF344255)
+private val navItems = listOf("Sports", "Discover", "Services", "My Library", "Account")
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,7 +51,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun OptimusApp() {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("optimus-firetv", android.content.Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
     var providers by remember { mutableStateOf<List<OptimusProvider>>(emptyList()) }
@@ -70,7 +61,7 @@ private fun OptimusApp() {
     var token by remember { mutableStateOf(prefs.getString("device-token", null)) }
     var query by remember { mutableStateOf("") }
     var tab by remember { mutableStateOf("Sports") }
-    var selectedTitle by remember { mutableStateOf<OptimusTitle?>(null) }
+    var detail by remember { mutableStateOf<OptimusTitle?>(null) }
     var deviceCode by remember { mutableStateOf<String?>(null) }
     var userCode by remember { mutableStateOf<String?>(null) }
     var verificationUrl by remember { mutableStateOf("https://optimus-bud.pages.dev") }
@@ -80,24 +71,22 @@ private fun OptimusApp() {
     LaunchedEffect(Unit) {
         runCatching { providers = OptimusApi.providers(); status = "" }
             .onFailure { status = it.message ?: "Could not connect to OPTIMUS." }
-        token?.let { savedToken ->
+        token?.let { saved ->
             runCatching {
-                val profile = OptimusApi.profile(savedToken)
+                val profile = OptimusApi.profile(saved)
                 selectedProviders = profile.providers
                 watchlist = profile.watchlist
                 prefs.edit().putStringSet("providers", profile.providers.toSet()).putStringSet("watchlist", profile.watchlist.toSet()).apply()
             }.onFailure {
                 token = null
                 prefs.edit().remove("device-token").apply()
+                status = "Your saved sign-in needs to be reconnected."
             }
         }
     }
 
     LaunchedEffect(query, selectedProviders) {
-        if (selectedProviders.isEmpty()) {
-            titles = emptyList()
-            return@LaunchedEffect
-        }
+        if (selectedProviders.isEmpty()) { titles = emptyList(); return@LaunchedEffect }
         delay(350)
         loading = true
         runCatching { OptimusApi.catalog(query, selectedProviders) }
@@ -108,139 +97,146 @@ private fun OptimusApp() {
 
     LaunchedEffect(deviceCode) {
         val code = deviceCode ?: return@LaunchedEffect
-        status = "Waiting for account approval…"
+        status = "Waiting for approval. Keep this screen open."
         repeat(200) {
             delay(3000)
-            val approvedToken = runCatching { OptimusApi.pollPairing(code) }.getOrNull()
-            if (approvedToken != null) {
-                token = approvedToken
-                prefs.edit().putString("device-token", approvedToken).apply()
+            val approved = runCatching { OptimusApi.pollPairing(code) }.getOrNull()
+            if (approved != null) {
+                token = approved
+                prefs.edit().putString("device-token", approved).apply()
                 runCatching {
-                    val profile = OptimusApi.profile(approvedToken)
+                    val profile = OptimusApi.profile(approved)
                     selectedProviders = profile.providers
                     watchlist = profile.watchlist
                     prefs.edit().putStringSet("providers", profile.providers.toSet()).putStringSet("watchlist", profile.watchlist.toSet()).apply()
                 }
                 deviceCode = null
                 userCode = null
-                status = "Your OPTIMUS account is connected."
+                status = "Account connected. Your services and library are syncing."
                 return@LaunchedEffect
             }
         }
         deviceCode = null
         userCode = null
-        status = "Pairing expired. Start again to connect your account."
+        status = "The code expired. Generate a new code to try again."
     }
 
-    fun saveLocalProfile() {
-        prefs.edit()
-            .putStringSet("providers", selectedProviders.toSet())
-            .putStringSet("watchlist", watchlist.toSet())
-            .apply()
-        token?.let { activeToken ->
+    fun saveProfile() {
+        prefs.edit().putStringSet("providers", selectedProviders.toSet()).putStringSet("watchlist", watchlist.toSet()).apply()
+        token?.let { active ->
             scope.launch {
-                runCatching { OptimusApi.saveProfile(activeToken, selectedProviders, watchlist) }
+                runCatching { OptimusApi.saveProfile(active, selectedProviders, watchlist) }
                     .onFailure { status = it.message ?: "Could not sync your profile." }
             }
         }
     }
 
-    BackHandler(enabled = selectedTitle != null) { selectedTitle = null }
+    BackHandler(enabled = detail != null) { detail = null }
 
-    Box(Modifier.fillMaxSize().background(Ink).padding(horizontal = 54.dp, vertical = 30.dp)) {
-        Column(Modifier.fillMaxSize()) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-                Text("◉ OPTIMUS", color = White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-                Text("YOUR ENTERTAINMENT, UNIFIED", color = Muted, fontSize = 12.sp, letterSpacing = 2.sp)
+    Box(Modifier.fillMaxSize().background(Ink)) {
+        Row(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.width(238.dp).fillMaxHeight().background(Color(0xFF0E1622))
+                    .padding(start = 24.dp, end = 18.dp, top = 30.dp, bottom = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(11.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(Raised), contentAlignment = Alignment.Center) {
+                        Text("◉", color = Gold, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Column {
+                        Text("OPTIMUS", color = White, fontSize = 19.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                        Text("WATCH WITH INTENT", color = Muted, fontSize = 8.sp, letterSpacing = 1.2.sp)
+                    }
+                }
+                Spacer(Modifier.height(24.dp))
+                Text("YOUR EXPERIENCE", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp, modifier = Modifier.padding(start = 10.dp))
+                Column(Modifier.focusGroup(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    navItems.forEach { item ->
+                        FocusAction(item, selected = tab == item, modifier = Modifier.width(195.dp)) {
+                            tab = item
+                            detail = null
+                        }
+                    }
+                }
                 Spacer(Modifier.weight(1f))
-                listOf("Sports", "Discover", "Services", "My Library", "Account").forEach { label ->
-                    val active = tab == label
-                    Box(
-                        Modifier.clip(RoundedCornerShape(8.dp))
-                            .background(if (active) PanelLight else Color.Transparent)
-                            .clickable { tab = label; selectedTitle = null }
-                            .focusable()
-                            .padding(horizontal = 15.dp, vertical = 10.dp)
-                    ) {
-                        Text(label, color = if (active) Gold else White, fontSize = 15.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+                Text(if (token != null) "● ACCOUNT CONNECTED" else "○ ACCOUNT NOT CONNECTED", color = if (token != null) Gold else Muted, fontSize = 9.sp)
+                Text("OPTIMUS  •  FIRE TV", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
+            }
+
+            Column(Modifier.fillMaxSize().padding(start = 40.dp, end = 46.dp, top = 32.dp, bottom = 22.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column {
+                        Text(tab.uppercase(), color = Gold, fontSize = 10.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            when (tab) {
+                                "Sports" -> "Find the match. Find where to watch."
+                                "Discover" -> "Your next great watch starts here."
+                                "Services" -> "Your streaming subscriptions."
+                                "My Library" -> "Your saved collection."
+                                else -> "Your account, connected."
+                            },
+                            color = White, fontSize = 27.sp, fontWeight = FontWeight.Bold
+                        )
                     }
+                    Spacer(Modifier.weight(1f))
+                    Text(if (token != null) "● CONNECTED" else "○ NOT CONNECTED", color = if (token != null) Gold else Muted, fontSize = 10.sp)
+                }
+                Spacer(Modifier.height(25.dp))
+                when (tab) {
+                    "Sports" -> SportsScreen { tab = "Services" }
+                    "Discover" -> DiscoverScreen(selectedProviders.isNotEmpty(), titles, loading, query, { query = it }, { detail = it }, watchlist)
+                    "Services" -> ServicesScreen(providers, selectedProviders) { id ->
+                        selectedProviders = if (selectedProviders.contains(id)) selectedProviders - id else selectedProviders + id
+                        saveProfile()
+                    }
+                    "My Library" -> LibraryScreen(titles.filter { watchlist.contains(it.id) }, loading, query, { query = it }, { detail = it }, watchlist)
+                    else -> AccountScreen(
+                        token != null, userCode, verificationUrl, status,
+                        {
+                            scope.launch {
+                                runCatching {
+                                    val pairing = OptimusApi.beginPairing()
+                                    deviceCode = pairing.deviceCode
+                                    userCode = pairing.userCode
+                                    verificationUrl = pairing.verificationUrl
+                                    status = "Follow the approval steps shown here."
+                                }.onFailure { status = it.message ?: "Could not start account pairing." }
+                            }
+                        },
+                        {
+                            token = null
+                            deviceCode = null
+                            userCode = null
+                            prefs.edit().remove("device-token").apply()
+                            status = "Account disconnected."
+                        }
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (status.isNotBlank()) Text(status, color = Gold, fontSize = 10.sp, maxLines = 1)
+                    Spacer(Modifier.weight(1f))
+                    Text("ONE INTERFACE. MANY WAYS TO WATCH.", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
                 }
             }
-            Spacer(Modifier.height(34.dp))
-            when (tab) {
-                "Sports" -> SportsScreen()
-                "Services" -> ServicesScreen(providers, selectedProviders) { id ->
-                    selectedProviders = if (selectedProviders.contains(id)) selectedProviders - id else selectedProviders + id
-                    saveLocalProfile()
-                }
-                "My Library" -> CatalogScreen("YOUR PERSONAL COLLECTION", "My watchlist", titles.filter { watchlist.contains(it.id) }, loading, query, { query = it }, { selectedTitle = it }, { title ->
-                    watchlist = if (watchlist.contains(title.id)) watchlist - title.id else watchlist + title.id
-                    saveLocalProfile()
-                }, watchlist)
-                "Account" -> AccountScreen(token != null, userCode, verificationUrl, status, {
-                    scope.launch {
-                        runCatching {
-                            val pairing = OptimusApi.beginPairing()
-                            deviceCode = pairing.deviceCode
-                            userCode = pairing.userCode
-                            verificationUrl = pairing.verificationUrl
-                        }.onFailure { status = it.message ?: "Could not start account pairing." }
-                    }
-                }, {
-                    token = null
-                    deviceCode = null
-                    userCode = null
-                    prefs.edit().remove("device-token").apply()
-                    status = "Account disconnected."
-                })
-                else -> {
-                    Text("LESS SEARCHING. MORE WATCHING.", color = Gold, fontSize = 13.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(8.dp))
-                    Text("Find something worth your time.", color = White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(8.dp))
-                    Text("Discover what’s available across the streaming services you already use.", color = Muted, fontSize = 17.sp)
-                    Spacer(Modifier.height(25.dp))
-                    SearchField(query) { query = it }
-                    Spacer(Modifier.height(18.dp))
-                    Text(if (selectedProviders.isEmpty()) "SELECT YOUR STREAMING SERVICES TO BEGIN" else "MATCHED TO YOUR SERVICES", color = Muted, fontSize = 12.sp, letterSpacing = 1.5.sp)
-                    Spacer(Modifier.height(14.dp))
-                    if (selectedProviders.isEmpty()) {
-                        Text("Open Services to choose your subscriptions.", color = White, fontSize = 19.sp)
-                    } else {
-                        CatalogRow(titles, loading, { selectedTitle = it }, { title ->
-                            watchlist = if (watchlist.contains(title.id)) watchlist - title.id else watchlist + title.id
-                            saveLocalProfile()
-                        }, watchlist)
-                    }
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            if (status.isNotBlank()) Text(status, color = Gold, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
-            Text("OPTIMUS  ·  ONE INTERFACE. MANY WAYS TO WATCH.", color = Muted, fontSize = 10.sp, letterSpacing = 1.3.sp)
         }
 
-        selectedTitle?.let { title ->
-            Box(Modifier.fillMaxSize().background(Color(0xE6101522)).clickable { selectedTitle = null }, contentAlignment = Alignment.Center) {
-                Row(
-                    Modifier.width(850.dp).clip(RoundedCornerShape(18.dp)).background(Panel).padding(28.dp),
-                    horizontalArrangement = Arrangement.spacedBy(28.dp)
-                ) {
-                    AsyncImage(model = title.posterUrl, contentDescription = title.name, modifier = Modifier.width(190.dp).height(280.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop)
-                    Column(Modifier.weight(1f)) {
-                        Text(title.name, color = White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-                        Text(listOfNotNull(title.year.takeIf { it > 0 }?.toString(), title.rating, title.type).joinToString("  ·  "), color = Gold, fontSize = 13.sp)
-                        Spacer(Modifier.height(15.dp))
-                        Text(title.synopsis, color = White, fontSize = 15.sp, lineHeight = 22.sp)
-                        Spacer(Modifier.height(18.dp))
-                        Text("AVAILABLE ON YOUR SELECTED SERVICES", color = Muted, fontSize = 11.sp, letterSpacing = 1.sp)
-                        Text(title.providerNames.map { providerId -> providers.firstOrNull { it.id == providerId }?.name ?: providerId }.joinToString("  ·  "), color = Gold, fontSize = 14.sp)
-                        Spacer(Modifier.height(22.dp))
-                        ActionPill(if (watchlist.contains(title.id)) "REMOVE FROM MY LIBRARY" else "ADD TO MY LIBRARY") {
+        detail?.let { title ->
+            Box(Modifier.fillMaxSize().background(Color(0xF20B1019)).padding(65.dp), contentAlignment = Alignment.Center) {
+                Row(Modifier.width(980.dp).clip(RoundedCornerShape(20.dp)).background(Panel).border(1.dp, Line, RoundedCornerShape(20.dp)).padding(30.dp), horizontalArrangement = Arrangement.spacedBy(30.dp)) {
+                    AsyncImage(title.posterUrl, title.name, Modifier.width(210.dp).height(315.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(title.name, color = White, fontSize = 31.sp, fontWeight = FontWeight.Bold)
+                        Text(listOfNotNull(title.year.takeIf { it > 0 }?.toString(), title.rating, title.type).joinToString("   •   "), color = Gold, fontSize = 13.sp)
+                        Text(title.synopsis.ifBlank { "No synopsis is available for this title." }, color = White, fontSize = 15.sp, lineHeight = 23.sp)
+                        Text("AVAILABLE ON YOUR SERVICES", color = Muted, fontSize = 10.sp, letterSpacing = 1.sp)
+                        Text(title.providerNames.distinct().joinToString("   •   "), color = Gold, fontSize = 14.sp)
+                        FocusAction(if (watchlist.contains(title.id)) "REMOVE FROM MY LIBRARY" else "ADD TO MY LIBRARY", modifier = Modifier.width(285.dp)) {
                             watchlist = if (watchlist.contains(title.id)) watchlist - title.id else watchlist + title.id
-                            saveLocalProfile()
+                            saveProfile()
                         }
-                        Spacer(Modifier.height(8.dp))
-                        Text("Press Back to return to Discover", color = Muted, fontSize = 11.sp)
+                        FocusAction("CLOSE DETAILS  •  BACK", modifier = Modifier.width(285.dp)) { detail = null }
                     }
                 }
             }
@@ -249,145 +245,146 @@ private fun OptimusApp() {
 }
 
 @Composable
-private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
+private fun FocusAction(label: String, modifier: Modifier = Modifier, selected: Boolean = false, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(11.dp)
     Row(
-        Modifier.width(570.dp).clip(RoundedCornerShape(10.dp)).background(Panel).padding(horizontal = 18.dp, vertical = 13.dp),
+        modifier.onFocusChanged { focused = it.isFocused }.clip(shape)
+            .background(if (focused) Color(0xFF35465C) else if (selected) Color(0xFF253449) else Panel)
+            .border(if (focused) 3.dp else if (selected) 1.5.dp else 1.dp, if (focused) Gold else if (selected) Color(0xFF806B43) else Line, shape)
+            .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("⌕", color = Gold, fontSize = 23.sp)
+        if (selected) {
+            Box(Modifier.width(4.dp).height(18.dp).clip(RoundedCornerShape(4.dp)).background(Gold))
+            Spacer(Modifier.width(10.dp))
+        }
+        Text(label, color = if (focused || selected) White else Muted, fontSize = 13.sp, fontWeight = if (focused || selected) FontWeight.Bold else FontWeight.Medium)
+        if (focused) { Spacer(Modifier.weight(1f)); Text("›", color = Gold, fontSize = 23.sp, fontWeight = FontWeight.Bold) }
+    }
+}
+
+@Composable
+private fun FocusCard(modifier: Modifier = Modifier, onClick: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(14.dp)
+    Column(modifier.onFocusChanged { focused = it.isFocused }.clip(shape)
+        .background(if (focused) Raised else Panel).border(if (focused) 3.dp else 1.dp, if (focused) Gold else Line, shape)
+        .clickable(onClick = onClick).padding(11.dp), content = content)
+}
+
+@Composable
+private fun SportsScreen(onServices: () -> Unit) {
+    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        Box(Modifier.weight(1.2f).fillMaxHeight().clip(RoundedCornerShape(20.dp)).background(Color(0xFF18283A)).border(1.dp, Line, RoundedCornerShape(20.dp)).padding(28.dp)) {
+            Column(Modifier.width(610.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("THE MATCH IS ONLY HALF THE STORY", color = Gold, fontSize = 10.sp, letterSpacing = 1.8.sp, fontWeight = FontWeight.Bold)
+                Text("Every event.\nEvery broadcaster.\nOne place to find it.", color = White, fontSize = 34.sp, lineHeight = 41.sp, fontWeight = FontWeight.Bold)
+                Text("OPTIMUS is being built to identify where a specific game or event is available—not simply which sports apps are installed.", color = Muted, fontSize = 15.sp, lineHeight = 23.sp)
+                FocusAction("SET UP MY STREAMING SERVICES", modifier = Modifier.width(330.dp), onClick = onServices)
+            }
+            Text("◎", modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp), color = Color(0xFF344B64), fontSize = 145.sp)
+        }
+        Column(Modifier.weight(0.8f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("BUILT AROUND THE EVENT", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
+            FeaturePanel("01", "Live & upcoming", "Schedules and start times for the events you follow.")
+            FeaturePanel("02", "Where to watch", "Event-level broadcaster and streaming availability.")
+            FeaturePanel("03", "Across borders", "Regional rights and international viewing options.")
+            Spacer(Modifier.weight(1f))
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(Color(0xFF2A2419)).border(1.dp, Color(0xFF80683D), RoundedCornerShape(13.dp)).padding(17.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("SPORTS DATA INTEGRATION", color = Gold, fontSize = 10.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold)
+                Text("Not connected yet", color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("This is the interface foundation. Live schedules and verified broadcast rights are the next development milestone.", color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeaturePanel(number: String, title: String, description: String) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Panel).border(1.dp, Line, RoundedCornerShape(12.dp)).padding(15.dp), horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+        Text(number, color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, color = White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(description, color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
+        }
+    }
+}
+
+@Composable
+private fun DiscoverScreen(hasProviders: Boolean, titles: List<OptimusTitle>, loading: Boolean, query: String, onQuery: (String) -> Unit, onSelect: (OptimusTitle) -> Unit, saved: List<String>) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(15.dp)) {
+        SearchField(query, onQuery)
+        Text(if (hasProviders) "MATCHED TO YOUR SUBSCRIPTIONS" else "CHOOSE YOUR STREAMING SERVICES FIRST", color = Muted, fontSize = 10.sp, letterSpacing = 1.4.sp)
+        if (!hasProviders) Text("Open Services in the left menu and select the services you subscribe to.", color = White, fontSize = 16.sp)
+        else CatalogRow(titles, loading, onSelect, saved)
+    }
+}
+
+@Composable
+private fun LibraryScreen(titles: List<OptimusTitle>, loading: Boolean, query: String, onQuery: (String) -> Unit, onSelect: (OptimusTitle) -> Unit, saved: List<String>) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(15.dp)) {
+        Text("Keep the titles you want to come back to.", color = Muted, fontSize = 14.sp)
+        SearchField(query, onQuery)
+        if (titles.isEmpty() && !loading) {
+            Text("Your library is waiting.", color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            Text("Save a title from Discover and it will appear here.", color = Muted, fontSize = 14.sp)
+        } else CatalogRow(titles, loading, onSelect, saved)
+    }
+}
+
+@Composable
+private fun SearchField(query: String, onQuery: (String) -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    Row(Modifier.width(600.dp).onFocusChanged { focused = it.isFocused }.clip(RoundedCornerShape(11.dp))
+        .background(Panel).border(if (focused) 3.dp else 1.dp, if (focused) Gold else Line, RoundedCornerShape(11.dp))
+        .padding(horizontal = 17.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("⌕", color = Gold, fontSize = 24.sp)
         Spacer(Modifier.width(12.dp))
         BasicTextField(
-            modifier = Modifier.weight(1f),
-            value = query,
-            onValueChange = onQueryChange,
-            singleLine = true,
+            modifier = Modifier.weight(1f), value = query, onValueChange = onQuery, singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            textStyle = androidx.compose.ui.text.TextStyle(color = White, fontSize = 17.sp),
-            decorationBox = { inner -> if (query.isEmpty()) Text("Search movies and series…", color = Muted, fontSize = 17.sp); inner() }
+            textStyle = TextStyle(color = White, fontSize = 17.sp),
+            decorationBox = { inner -> if (query.isEmpty()) Text("Search movies and series", color = Muted, fontSize = 17.sp); inner() }
         )
     }
 }
 
 @Composable
-private fun CatalogRow(
-    titles: List<OptimusTitle>,
-    loading: Boolean,
-    onSelect: (OptimusTitle) -> Unit,
-    onToggleSaved: (OptimusTitle) -> Unit,
-    saved: List<String>
-) {
-    if (loading && titles.isEmpty()) {
-        Text("Searching streaming catalogs…", color = Muted, fontSize = 16.sp)
-        return
-    }
-    if (titles.isEmpty()) {
-        Text("No matching titles found. Try another search.", color = Muted, fontSize = 16.sp)
-        return
-    }
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(end = 24.dp)) {
+private fun CatalogRow(titles: List<OptimusTitle>, loading: Boolean, onSelect: (OptimusTitle) -> Unit, saved: List<String>) {
+    if (loading && titles.isEmpty()) { Text("Searching your services…", color = Muted, fontSize = 16.sp); return }
+    if (titles.isEmpty()) { Text("No matching titles found. Try another search.", color = Muted, fontSize = 16.sp); return }
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(17.dp), contentPadding = PaddingValues(start = 2.dp, end = 24.dp, top = 4.dp, bottom = 12.dp)) {
         items(titles, key = { it.id }) { title ->
-            Column(Modifier.width(150.dp)) {
-                Box(Modifier.width(150.dp).height(220.dp).clip(RoundedCornerShape(10.dp)).background(Panel).clickable { onSelect(title) }.focusable()) {
-                    if (title.posterUrl != null) AsyncImage(model = title.posterUrl, contentDescription = title.name, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    else Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            FocusCard(Modifier.width(164.dp), onClick = { onSelect(title) }) {
+                Box(Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(8.dp)).background(Raised)) {
+                    if (title.posterUrl != null) AsyncImage(title.posterUrl, title.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    else Column(Modifier.fillMaxSize().padding(11.dp), verticalArrangement = Arrangement.SpaceBetween) {
                         Text(title.type.uppercase(), color = Gold, fontSize = 10.sp)
-                        Text(title.name, color = White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                        Text(title.year.toString(), color = Muted, fontSize = 11.sp)
+                        Text(title.name, color = White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text(title.year.toString(), color = Muted, fontSize = 10.sp)
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(title.name, color = White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                Text(title.year.toString() + (title.rating?.let { " · $it" } ?: ""), color = Muted, fontSize = 11.sp)
-                ActionPill(if (saved.contains(title.id)) "SAVED" else "+ MY LIBRARY") { onToggleSaved(title) }
+                Spacer(Modifier.height(9.dp))
+                Text(title.name, color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text((if (title.year > 0) title.year.toString() else title.type) + if (saved.contains(title.id)) "  •  SAVED" else "", color = if (saved.contains(title.id)) Gold else Muted, fontSize = 10.sp)
             }
         }
     }
 }
 
 @Composable
-private fun SportsScreen() {
-    Text("OPTIMUS SPORTS INTELLIGENCE", color = Gold, fontSize = 12.sp, letterSpacing = 1.5.sp)
-    Spacer(Modifier.height(10.dp))
-    Text("Find the match.\nFind where to watch.", color = White, fontSize = 36.sp, fontWeight = FontWeight.Bold)
-    Spacer(Modifier.height(12.dp))
-    Text(
-        "Live and upcoming sports, matched to the broadcasters and streaming services that carry each event in the country where you are watching.",
-        color = Muted,
-        fontSize = 17.sp
-    )
-    Spacer(Modifier.height(28.dp))
-    Box(Modifier.width(760.dp).clip(RoundedCornerShape(14.dp)).background(Panel).padding(24.dp)) {
-        Column {
-            Text("SPORTS EVENT DISCOVERY IS THE NEXT INTEGRATION", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-            Spacer(Modifier.height(12.dp))
-            Text(
-                "This Fire TV foundation is connected to the existing OPTIMUS account and catalog services. The sports feed is being designed around events—not just teams or channel apps—with schedules, start times, event-level broadcast availability, and regional rights.",
-                color = White,
-                fontSize = 16.sp
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(
-                "International viewing is part of the core experience: OPTIMUS will use the country where you are watching, then match the event against your selected services. An installed app alone will never be presented as proof that it carries a particular match.",
-                color = Muted,
-                fontSize = 14.sp
-            )
-        }
-    }
-}
-
-@Composable
-private fun CatalogScreen(
-    eyebrow: String,
-    heading: String,
-    titles: List<OptimusTitle>,
-    loading: Boolean,
-    query: String,
-    onQueryChange: (String) -> Unit,
-    onSelect: (OptimusTitle) -> Unit,
-    onToggleSaved: (OptimusTitle) -> Unit,
-    saved: List<String>
-) {
-    Text(eyebrow, color = Gold, fontSize = 12.sp, letterSpacing = 1.5.sp)
-    Spacer(Modifier.height(8.dp))
-    Text(heading, color = White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-    Spacer(Modifier.height(18.dp))
-    SearchField(query, onQueryChange)
-    Spacer(Modifier.height(18.dp))
-    CatalogRow(titles, loading, onSelect, onToggleSaved, saved)
-}
-
-@Composable
-private fun ServicesScreen(
-    providers: List<OptimusProvider>,
-    selected: List<String>,
-    onToggle: (String) -> Unit
-) {
-    Text("YOUR SUBSCRIPTIONS", color = Gold, fontSize = 12.sp, letterSpacing = 1.5.sp)
-    Spacer(Modifier.height(8.dp))
-    Text("Which services do you use?", color = White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-    Spacer(Modifier.height(8.dp))
-    Text("Choose the services included in your subscriptions. OPTIMUS will find titles available on at least one.", color = Muted, fontSize = 15.sp)
-    Spacer(Modifier.height(22.dp))
-    if (providers.isEmpty()) {
-        Text("Streaming services could not be loaded. Return to Discover and retry.", color = Muted, fontSize = 16.sp)
-    } else {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun ServicesScreen(providers: List<OptimusProvider>, selected: List<String>, onToggle: (String) -> Unit) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Choose the services included in your subscriptions. Select as many as you use.", color = Muted, fontSize = 14.sp)
+        Text(selected.size.toString() + " SERVICES SELECTED", color = Gold, fontSize = 10.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
+        if (providers.isEmpty()) Text("Streaming services could not be loaded. Check your connection and try again.", color = White, fontSize = 15.sp)
+        else LazyRow(horizontalArrangement = Arrangement.spacedBy(13.dp), contentPadding = PaddingValues(end = 22.dp)) {
             items(providers.chunked(3), key = { it.firstOrNull()?.id ?: "empty" }) { group ->
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
                     group.forEach { provider ->
                         val active = selected.contains(provider.id)
-                        Box(
-                            Modifier.width(230.dp).clip(RoundedCornerShape(10.dp))
-                                .background(if (active) PanelLight else Panel)
-                                .clickable { onToggle(provider.id) }.focusable()
-                                .padding(horizontal = 18.dp, vertical = 17.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(if (active) "✓" else "○", color = if (active) Gold else Muted, fontSize = 19.sp)
-                                Spacer(Modifier.width(12.dp))
-                                Text(provider.name, color = White, fontSize = 16.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
-                            }
-                        }
+                        FocusAction((if (active) "✓   " else "＋   ") + provider.name, selected = active, modifier = Modifier.width(265.dp)) { onToggle(provider.id) }
                     }
                 }
             }
@@ -396,46 +393,38 @@ private fun ServicesScreen(
 }
 
 @Composable
-private fun AccountScreen(
-    connected: Boolean,
-    userCode: String?,
-    verificationUrl: String,
-    status: String,
-    onStartPairing: () -> Unit,
-    onDisconnect: () -> Unit
-) {
-    Text("YOUR OPTIMUS ACCOUNT", color = Gold, fontSize = 12.sp, letterSpacing = 1.5.sp)
-    Spacer(Modifier.height(8.dp))
-    Text("Connect your account", color = White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-    Spacer(Modifier.height(12.dp))
-    Text("Sync your streaming services and personal library between the web app and your television.", color = Muted, fontSize = 16.sp)
-    Spacer(Modifier.height(25.dp))
-    if (connected) {
-        Text("ACCOUNT CONNECTED", color = Gold, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(15.dp))
-        ActionPill("DISCONNECT ACCOUNT", onDisconnect)
-    } else if (userCode != null) {
-        Text("1. Visit $verificationUrl on a phone or computer.", color = White, fontSize = 17.sp)
-        Spacer(Modifier.height(10.dp))
-        Text("2. Sign in and enter this code:", color = White, fontSize = 17.sp)
-        Spacer(Modifier.height(12.dp))
-        Text(userCode.chunked(4).joinToString("  "), color = Gold, fontSize = 38.sp, fontWeight = FontWeight.Bold, letterSpacing = 5.sp)
-        Spacer(Modifier.height(12.dp))
-        Text("OPTIMUS will connect automatically after approval.", color = Muted, fontSize = 14.sp)
-    } else {
-        ActionPill("CONNECT OPTIMUS ACCOUNT", onStartPairing)
-        Spacer(Modifier.height(12.dp))
-        Text("You will approve a short code on the web. No password is entered on your TV.", color = Muted, fontSize = 14.sp)
-    }
-}
-
-@Composable
-private fun ActionPill(label: String, onClick: () -> Unit) {
-    Box(
-        Modifier.clip(RoundedCornerShape(8.dp)).background(PanelLight)
-            .clickable { onClick() }.focusable()
-            .padding(horizontal = 13.dp, vertical = 9.dp)
-    ) {
-        Text(label, color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
+private fun AccountScreen(connected: Boolean, userCode: String?, verificationUrl: String, status: String, onStart: () -> Unit, onDisconnect: () -> Unit) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(15.dp)) {
+        Text("Connect once. Keep your services and saved titles in sync across devices.", color = Muted, fontSize = 14.sp)
+        if (connected) {
+            Column(Modifier.width(680.dp).clip(RoundedCornerShape(17.dp)).background(Panel).border(1.dp, Color(0xFF6B6548), RoundedCornerShape(17.dp)).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("✓  ACCOUNT CONNECTED", color = Gold, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("Your OPTIMUS account is linked to this Fire TV.", color = White, fontSize = 15.sp)
+                FocusAction("DISCONNECT ACCOUNT", modifier = Modifier.width(260.dp), onClick = onDisconnect)
+            }
+        } else if (userCode != null) {
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(17.dp)).background(Panel).border(1.dp, Line, RoundedCornerShape(17.dp)).padding(23.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("APPROVE THIS DEVICE", color = Gold, fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
+                    Text("1. On your phone or computer, open:", color = White, fontSize = 15.sp)
+                    Text(verificationUrl, color = Gold, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Text("2. Sign in to OPTIMUS and follow the device-approval instructions.", color = White, fontSize = 14.sp, lineHeight = 21.sp)
+                    Text("3. Enter the code shown here when prompted.", color = White, fontSize = 14.sp)
+                    Text("Keep this screen open. OPTIMUS checks for approval automatically.", color = Muted, fontSize = 12.sp)
+                }
+                Column(Modifier.width(350.dp).clip(RoundedCornerShape(17.dp)).background(Color(0xFF202B3A)).border(2.dp, Gold, RoundedCornerShape(17.dp)).padding(23.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                    Text("YOUR DEVICE CODE", color = Muted, fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
+                    Text(userCode.chunked(4).joinToString("  "), color = Gold, fontSize = 34.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
+                    Text("Waiting for approval…", color = White, fontSize = 14.sp)
+                }
+            }
+        } else {
+            Column(Modifier.width(690.dp).clip(RoundedCornerShape(17.dp)).background(Panel).border(1.dp, Line, RoundedCornerShape(17.dp)).padding(24.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                Text("LINK YOUR OPTIMUS ACCOUNT", color = Gold, fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
+                Text("Approve this television using your phone or computer. Your password is never entered on the Fire TV.", color = White, fontSize = 15.sp, lineHeight = 22.sp)
+                FocusAction("GENERATE DEVICE CODE", modifier = Modifier.width(300.dp), onClick = onStart)
+            }
+        }
+        if (status.isNotBlank()) Text(status, color = Gold, fontSize = 11.sp)
     }
 }
