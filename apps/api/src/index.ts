@@ -78,8 +78,14 @@ app.get("/api/providers", async c => {
       tmdb<{ results: TmdbProvider[] }>("/watch/providers/movie?watch_region=US&language=en-US", token),
       tmdb<{ results: TmdbProvider[] }>("/watch/providers/tv?watch_region=US&language=en-US", token)
     ]);
-    const unique = new Map<number, Provider>();
-    for (const p of [...(movies.results || []), ...(shows.results || [])]) unique.set(p.provider_id, { id: String(p.provider_id), name: p.provider_name });
+    const unique = new Map<number, Provider & { logoUrl?: string }>();
+    for (const p of [...(movies.results || []), ...(shows.results || [])]) {
+      unique.set(p.provider_id, {
+        id: String(p.provider_id),
+        name: p.provider_name,
+        logoUrl: p.logo_path ? `https://image.tmdb.org/t/p/w92${p.logo_path}` : undefined
+      });
+    }
     return c.json({ items: [...unique.values()].sort((a,b) => a.name.localeCompare(b.name)), region: "US" });
   } catch (error) {
     return c.json({ error: error instanceof Error ? error.message : "Provider lookup failed" }, 502);
