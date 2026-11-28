@@ -2,16 +2,20 @@ sub init()
     m.status = m.top.findNode("status")
     m.section = m.top.findNode("section")
     m.list = m.top.findNode("titles")
+    m.navList = m.top.findNode("navList")
+    m.navList.observeField("itemSelected", "onNavSelected")
     m.browseGroup = m.top.findNode("browseGroup")
     m.detailGroup = m.top.findNode("detailGroup")
     m.detailEyebrow = m.top.findNode("detailEyebrow")
     m.detailTitle = m.top.findNode("detailTitle")
+    m.detailPoster = m.top.findNode("detailPoster")
     m.detailMeta = m.top.findNode("detailMeta")
     m.detailGenres = m.top.findNode("detailGenres")
     m.detailSynopsis = m.top.findNode("detailSynopsis")
     m.detailAvailability = m.top.findNode("detailAvailability")
     m.detailWatchHeader = m.top.findNode("detailWatchHeader")
     m.launchOptions = m.top.findNode("launchOptions")
+    m.pairInstructions = m.top.findNode("pairInstructions")
     m.pairCodeLabel = m.top.findNode("pairCode")
     m.pairTimer = m.top.findNode("pairTimer")
     m.pairTimer.observeField("fire", "onPairTimer")
@@ -25,6 +29,7 @@ sub init()
     m.searchDialog.buttons = ["Search", "Cancel"]
     m.searchDialog.observeField("buttonSelected", "onSearchButton")
     m.searchQuery = ""
+    m.providerQuery = ""
 
     m.launchIds = []
     m.launchTask = CreateObject("roSGNode", "LaunchTask")
@@ -61,7 +66,7 @@ sub saveRegistryList(key as String, values as Object)
     value = ""
     for each entry in values
         if value <> "" then value = value + ","
-        value = value + entry
+        value = value + entry.ToStr()
     end for
     m.registry.Write(key, value)
     m.registry.Flush()
@@ -69,7 +74,7 @@ end sub
 
 function hasValue(values as Object, target as String) as Boolean
     for each value in values
-        if value = target then return true
+        if value.ToStr() = target.ToStr() then return true
     end for
     return false
 end function
@@ -144,6 +149,10 @@ end sub
 
 sub runApiRequest(requestType as String, url as String, method = "GET" as String, body = "" as String)
     print "[OPTIMUS] Request (" + requestType + "): " + url
+    if requestType <> "pair_poll" and m.pairDeviceCode <> ""
+        m.pairTimer.control = "STOP"
+        m.pairPolling = false
+    end if
     m.currentRequest = requestType
     m.apiTask.control = "STOP"
     m.apiTask.requestUrl = url
@@ -256,28 +265,40 @@ function availabilityLabel(item as Object) as String
 end function
 
 sub renderCurrentView()
+    navContent = CreateObject("roSGNode", "ContentNode")
+    navLabels = ["Discover", "My watchlist", "My services", "Account"]
+    for each navLabel in navLabels
+        navChild = navContent.createChild("ContentNode")
+        navChild.title = navLabel
+    end for
+    m.navList.content = navContent
+
     content = CreateObject("roSGNode", "ContentNode")
     m.visibleIds = []
 
     if m.currentView = "account"
         m.section.text = "YOUR OPTIMUS ACCOUNT"
         m.status.text = "Connect this Roku to the account you use on the OPTIMUS website."
+        m.pairInstructions.visible = false
         m.pairCodeLabel.visible = false
         child = content.createChild("ContentNode")
         child.title = "Connect your OPTIMUS account"
         child.shortDescriptionLine1 = "Select to generate a secure pairing code"
         m.visibleIds.Push("connect")
     else if m.currentView = "services"
+        m.pairInstructions.visible = false
         m.pairCodeLabel.visible = false
         m.section.text = "MY SERVICES  ·  SELECT YOUR SUBSCRIPTIONS"
         m.status.text = "OK toggles a service. Selection is saved on this Roku."
         for each provider in m.providers
-            child = content.createChild("ContentNode")
+            if m.providerQuery = "" or Instr(1, LCase(provider.name), LCase(m.providerQuery)) > 0
+                child = content.createChild("ContentNode")
             selectionLabel = "ADD SERVICE"
             if hasValue(m.services, provider.id) then selectionLabel = "✓ SELECTED"
             child.title = provider.name
             child.shortDescriptionLine1 = selectionLabel
             m.visibleIds.Push(provider.id)
+            end if
         end for
         if m.visibleIds.Count() = 0
             child = content.createChild("ContentNode")
@@ -285,6 +306,7 @@ sub renderCurrentView()
             m.visibleIds.Push("")
         end if
     else
+        m.pairInstructions.visible = false
         m.pairCodeLabel.visible = false
         if m.currentView = "watchlist"
             m.section.text = "MY WATCHLIST"
@@ -349,6 +371,24 @@ sub renderCurrentView()
     m.list.setFocus(true)
 end sub
 
+sub onNavSelected()
+    index = m.navList.itemSelected
+    if index = invalid then return
+    if index = 0
+        m.currentView = "discover"
+        loadCatalog()
+    else if index = 1
+        m.currentView = "watchlist"
+        renderCurrentView()
+    else if index = 2
+        m.currentView = "services"
+        renderCurrentView()
+    else if index = 3
+        m.currentView = "account"
+        renderCurrentView()
+    end if
+end sub
+
 sub onListSelected()
     index = m.list.itemSelected
     if index = invalid or index < 0 or index >= m.visibleIds.Count() then return
@@ -387,6 +427,14 @@ sub openSelectedTitle()
         detailTitle = readString(item, "name")
         if detailTitle = "" then detailTitle = readString(item, "title")
         m.detailTitle.text = detailTitle
+        posterPath = readString(item, "imageUrl")
+        if posterPath = "" then posterPath = readString(item, "backdropUrl")
+        if posterPath <> "" and Left(posterPath, 4) <> "http"
+            m.detailPoster.uri = "https://image.tmdb.org/t/p/w500" + posterPath
+        else
+            m.detailPoster.uri = posterPath
+        end if
+        m.detailPoster.visible = (posterPath <> "")
         m.detailMeta.text = UCase(readString(item, "type")) + "  ·  " + readString(item, "year") + "  ·  " + readString(item, "rating")
         runtime = readString(item, "runtime")
         seasons = readString(item, "seasons")
@@ -398,6 +446,7 @@ sub openSelectedTitle()
         renderLaunchOptions(item)
     else
         m.detailTitle.text = "Loading title..."
+        m.detailPoster.visible = false
         m.detailMeta.text = ""
         m.detailGenres.text = ""
         m.detailSynopsis.text = ""
@@ -566,15 +615,6 @@ sub closeDetailView()
     renderCurrentView()
 end sub
 
-sub showDemoTitles()
-    m.catalogItems = [
-        {id:"demo-001", name:"The Last Meridian", type:"series", year:2025, rating:"TV-14", seasons:2, genres:["Drama","Mystery"], synopsis:"A remote coastal town discovers its newest arrival knows more about its history than anyone should.", offers:[{providerId:"stream-a",offerType:"subscription"},{providerId:"stream-c",offerType:"rent"}]},
-        {id:"demo-002", name:"Orbit of Ash", type:"movie", year:2024, rating:"PG-13", runtime:"2h 08m", genres:["Science Fiction","Adventure"], synopsis:"A salvage crew follows a mysterious signal beyond the edge of a mapped solar system.", offers:[{providerId:"stream-b",offerType:"subscription"}]},
-        {id:"demo-003", name:"Small Hours", type:"series", year:2026, rating:"TV-MA", seasons:1, genres:["Comedy","Drama"], synopsis:"Three night-shift coworkers build an unlikely friendship while keeping a city hotel running.", offers:[{providerId:"stream-a",offerType:"subscription"}]}
-    ]
-    renderCurrentView()
-end sub
-
 function onKeyEvent(key as String, press as Boolean) as Boolean
     if not press then return false
 
@@ -589,36 +629,43 @@ function onKeyEvent(key as String, press as Boolean) as Boolean
         return false
     end if
 
-    if key = "OK" and m.currentView = "account" and m.pairDeviceCode <> "" and not m.pairPolling
-        onPairTimer()
+    if key = "left"
+        if m.list.itemFocused MOD 5 = 0
+            m.navList.setFocus(true)
+            return true
+        end if
+        return false
+    else if key = "right"
+        m.list.setFocus(true)
         return true
     end if
 
-    if key = "search" and m.browseGroup.visible and m.currentView <> "account"
+    if key = "OK" and m.currentView = "account"
+        if m.pairDeviceCode <> "" and not m.pairPolling
+            m.pairTimer.control = "START"
+            onPairTimer()
+        else if m.pairDeviceCode = ""
+            startPairing()
+        end if
+        return true
+    end if
+
+    if (key = "search" or key = "options") and m.browseGroup.visible and m.currentView <> "account"
         m.searchDialog.visible = false
-        m.searchDialog.text = m.searchQuery
+        if m.currentView = "services"
+            m.searchDialog.text = m.providerQuery
+        else
+            m.searchDialog.text = m.searchQuery
+        end if
         m.top.dialog = m.searchDialog
         m.searchDialog.visible = true
         m.searchDialog.setFocus(true)
-        return true
-    else if key = "options"
-        if m.currentView = "discover"
-            m.currentView = "services"
-        else if m.currentView = "services"
-            m.currentView = "watchlist"
-        else if m.currentView = "watchlist"
-            m.currentView = "account"
-        else
-            m.currentView = "discover"
-            loadCatalog()
-            return true
-        end if
-        renderCurrentView()
         return true
     else if key = "back" and m.currentView = "account" and m.pairDeviceCode <> ""
         m.pairTimer.control = "STOP"
         m.pairDeviceCode = ""
         m.pairPolling = false
+        m.pairInstructions.visible = false
         m.pairCodeLabel.visible = false
         m.list.visible = true
         m.status.text = "Pairing cancelled."
@@ -645,15 +692,25 @@ sub showPairStart(code as Integer, data as Dynamic)
     end if
     m.pairDeviceCode = readString(data, "deviceCode")
     userCode = readString(data, "userCode")
-    if m.pairDeviceCode = "" or userCode = ""
-        m.status.text = "The server returned an incomplete pairing code."
+    ' Device authorization is a 64-character lowercase hex token; the
+    ' human-entered code is a separate 8-character uppercase hex value.
+    if Len(m.pairDeviceCode) <> 64 or Len(userCode) <> 8
+        m.pairDeviceCode = ""
+        m.status.text = "OPTIMUS returned an invalid pairing response. Press OK to request a new code."
+        m.pairInstructions.text = "PAIRING COULD NOT START. Press OK to request a new code."
+        m.pairInstructions.visible = true
+        m.pairCodeLabel.visible = false
+        m.list.visible = false
+        m.top.setFocus(true)
         return
     end if
-    m.pairCodeLabel.text = "GO TO OPTIMUS ON YOUR PHONE OR COMPUTER\nOPEN YOUR ACCOUNT → CONNECT YOUR ROKU\n\n" + userCode
+    m.pairInstructions.text = "ON YOUR PHONE OR COMPUTER: open optimus-bud.pages.dev and sign in." + Chr(10) + "Open Account → Connect your Roku. Enter the 8-character code shown below. Do not enter the website address."
+    m.pairInstructions.visible = true
+    m.pairCodeLabel.text = userCode
     m.pairCodeLabel.visible = true
     m.list.visible = false
     m.top.setFocus(true)
-    m.status.text = "This code expires in 10 minutes. Waiting for approval..."
+    m.status.text = "Enter the 8-character code on the website. This code expires in 10 minutes; leave this screen open."
     m.pairPolling = false
     m.pairTimer.control = "START"
 end sub
@@ -661,7 +718,8 @@ end sub
 sub onPairTimer()
     if m.pairDeviceCode = "" or m.pairPolling then return
     m.pairPolling = true
-    body = FormatJson({ deviceCode: m.pairDeviceCode })
+    body = "{""deviceCode"":""" + m.pairDeviceCode + """}"
+    print "[OPTIMUS] Pair poll body length=" + body.Len().ToStr() + " deviceCode length=" + m.pairDeviceCode.Len().ToStr()
     runApiRequest("pair_poll", OptimusApiBase() + "/api/device/pair/token", "POST", body)
 end sub
 
@@ -673,20 +731,32 @@ sub showPairPoll(code as Integer, data as Dynamic)
     end if
     if code < 200 or code >= 300
         m.pairTimer.control = "STOP"
+        m.pairPolling = false
         serverError = readString(data, "error")
+        if code = 400 and serverError = "Invalid device authorization code."
+            ' Keep the displayed code stable. A malformed poll must not create
+            ' a new pairing session every timer tick.
+            m.pairTimer.control = "STOP"
+            m.status.text = "Pairing request rejected. The code is still displayed; press OK only after checking the connection."
+            print "[OPTIMUS] Pair poll rejected: " + m.apiTask.responseBody
+            return
+        end if
         if serverError = "" then serverError = Left(m.apiTask.responseBody, 150)
         if serverError = "" then serverError = "No response body received."
-        m.status.text = "Pairing check failed (" + code.ToStr() + "): " + serverError + "  Press OK to retry."
-        ' Keep the displayed code and device token so a transient network
-        ' failure does not destroy an otherwise valid pairing attempt.
+        m.status.text = "Pairing check failed (" + code.ToStr() + "): " + serverError + ". Press OK to try again."
         if code = 410
-            m.status.text = "Pairing code expired. Press BACK and start again."
+            m.pairDeviceCode = ""
+            m.pairInstructions.visible = false
+            m.pairCodeLabel.visible = false
+            m.list.visible = true
+            m.status.text = "PAIRING CODE EXPIRED. Press OK to create a new code."
         end if
         return
     end if
     token = readString(data, "token")
     if token = "" 
         m.pairTimer.control = "STOP"
+        m.pairPolling = false
         m.status.text = "Pairing response did not contain a session token. Press OK to retry."
         return
     end if
@@ -696,6 +766,7 @@ sub showPairPoll(code as Integer, data as Dynamic)
     m.authToken = token
     m.registry.Write("authToken", token)
     m.registry.Flush()
+    m.pairInstructions.visible = false
     m.pairCodeLabel.visible = false
     m.list.visible = true
     m.status.text = "Account connected. Loading your services and watchlist..."
@@ -724,7 +795,12 @@ sub showProfile(code as Integer, data as Dynamic)
         m.profileNeedsInit = true
     else
         m.profileNeedsInit = false
-        if profile.providers <> invalid then m.services = profile.providers
+        if profile.providers <> invalid
+            m.services = []
+            for each providerId in profile.providers
+                m.services.Push(providerId.ToStr())
+            end for
+        end if
         m.watchlist = []
         m.watchlistTitles = []
         if profile.watchlist <> invalid
@@ -750,9 +826,14 @@ end sub
 
 sub onSearchButton()
     if m.searchDialog.buttonSelected = 0
-        m.searchQuery = m.searchDialog.text
-        m.currentView = "discover"
-        loadCatalog()
+        if m.currentView = "services"
+            m.providerQuery = m.searchDialog.text
+            renderCurrentView()
+        else
+            m.searchQuery = m.searchDialog.text
+            m.currentView = "discover"
+            loadCatalog()
+        end if
     end if
     m.searchDialog.visible = false
     m.list.setFocus(true)
