@@ -32,8 +32,14 @@ jobs:
       - name: Restore persistent debug signing key
         uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
+          path: apps/firetv/debug.keystore
           key: optimus-firetv-debug-signing-v1
+      - name: Create development signing key if needed
+        run: |
+          mkdir -p apps/firetv
+          if [ ! -f apps/firetv/debug.keystore ]; then
+            keytool -genkeypair -v -keystore apps/firetv/debug.keystore -storetype JKS -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
       - name: Assemble Fire TV debug APK
         working-directory: apps/firetv
         run: gradle assembleDebug
