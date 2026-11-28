@@ -1,0 +1,8 @@
+<resources>
+    <style name="OptimusTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@drawable/launch_screen</item>
+        <item name="android:colorAccent">#22D8F4</item>
+        <item name="android:navigationBarColor">#061329</item>
+        <item name="android:statusBarColor">#061329</item>
+    </style>
+</resources>
