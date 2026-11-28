@@ -8,7 +8,7 @@
 <Rectangle width="4" height="720" color="#C5A66F" />
 <Group id="browseGroup">
   <Poster id="brandMark" uri="pkg:/images/optimus-emblem.png" width="54" height="54" loadWidth="96" loadHeight="96" loadDisplayMode="scaleToFit" translation="[42,25]" />
-  <Label id="brand" text="OPTIMUS" translation="[108,25]" width="400" height="42" color="#F1F7FF" font="font:LargeBoldSystemFont" />
+  <Label id="brand" text="OPTIMUS" translation="[108,25]" width="400" height="42" color="#F4F2ED" font="font:LargeBoldSystemFont" />
   <Label id="tagline" text="YOUR STREAMING COMPANION" translation="[110,67]" width="520" height="26" color="#90969E" font="font:SmallSystemFont" />
   <Label id="section" text="DISCOVER" translation="[330,124]" width="700" height="42" color="#C5A66F" font="font:MediumBoldSystemFont" />
   <Label id="status" text="Connecting to OPTIMUS..." translation="[330,166]" width="880" height="30" color="#90969E" />
@@ -28,7 +28,7 @@
   <Poster id="detailBrandMark" uri="pkg:/images/optimus-emblem.png" width="52" height="52" loadWidth="96" loadHeight="96" loadDisplayMode="scaleToFit" translation="[48,24]" />
   <Label id="detailEyebrow" text="OPTIMUS  /  TITLE DETAILS" translation="[112,35]" width="900" height="35" color="#C5A66F" />
   <Poster id="detailPoster" translation="[62,112]" width="224" height="336" loadWidth="448" loadHeight="672" loadDisplayMode="scaleToFit" />
-  <Label id="detailTitle" text="" translation="[324,108]" width="880" height="76" color="#F4F8FF" font="font:LargeBoldSystemFont" />
+  <Label id="detailTitle" text="" translation="[324,108]" width="880" height="76" color="#F4F2ED" font="font:LargeBoldSystemFont" />
   <Label id="detailMeta" text="" translation="[324,196]" width="880" height="42" color="#D8D3C8" font="font:MediumSystemFont" />
   <Label id="detailGenres" text="" translation="[324,250]" width="880" height="40" color="#90969E" />
   <Label id="detailSynopsis" text="" translation="[324,305]" width="880" height="126" color="#F4F2ED" wrap="true" />
